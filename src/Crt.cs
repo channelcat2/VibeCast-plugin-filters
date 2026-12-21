@@ -115,7 +115,14 @@ public sealed class Crt : VideoFilter
             C.Grid = new(columns, lines);
 
             // One phosphor triad in pixels. A whole number when nothing bends it, so that all are drawn alike.
-            var pitch = Math.Max(V("mask") == 3 ? 6 : 3, f.H / 360 * V("size")); // Dots need more pixels than stripes to be round.
+            var pitch = Math.Max(V("mask") == 3 ? 4.5f : 3, f.H / 360 * V("size")); // Dots need more pixels than stripes to be round.
+            if (V("mask") == 3)
+            {
+                // Rows of dots that lie almost as far apart as the lines would beat with them, in wide dark bands.
+                var line = f.H / lines;
+                var near = pitch * 0.866f / line;
+                if (near is > 0.75f and < 1.35f) pitch = line / 0.866f * (0.75f * line / 0.866f >= 4 ? 0.75f : 1.35f);
+            }
             if (V("bend") == 0) pitch = MathF.Round(pitch);
             var signal = (int)V("signal");
             var wide = columns / 320f; // What a cable blurs is a part of the picture, not a number of columns.
