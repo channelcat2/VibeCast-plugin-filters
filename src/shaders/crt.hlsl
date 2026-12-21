@@ -1,0 +1,210 @@
+// A picture tube, followed from the signal to the glass.
+//
+//   Signal   the picture as light, one texel for each column and line of the tube
+//   Sweep    the beam moving along each line: spot width, and what an antenna or composite cable does to the colours
+//   Glow     light that scatters in the glass, at a low resolution
+//   Tube     the lines as beams of light, the phosphors behind the mask, the shape of the glass
+//
+// Nothing here is a pattern laid over the picture. Beams and phosphors are shapes whose light is integrated over the area of
+// each pixel, which is why they neither shimmer nor make moire at any size. And light is conserved: a phosphor covers a part
+// of the area, so it is that much brighter. When the screen cannot go so bright, the lit part widens instead, as on a real tube
+// where bright areas bloom. The mean brightness therefore stays right with any mask, and an HDR screen shows the whole structure.
+#include "common.hlsli"
+
+#define BeamThin    P[0].x
+#define BeamWide    P[0].y
+#define Spot        P[0].z
+#define ChromaBlur  P[0].w
+#define MaskKind    P[1].x
+#define MaskPitch   P[1].y  // pixels of one red, green and blue
+#define MaskAmount  P[1].z
+#define Gain        P[1].w
+#define Curve       P[2].xy
+#define Corner      P[2].z
+#define Glass       P[2].w
+#define Miss        P[3].x  // columns that red and blue miss green by
+#define Vignette    P[3].y
+#define Afterglow   P[3].z
+#define TubeGamma   P[3].w
+#define Aspect      P[4].x
+#define LumaBlur    P[4].y
+#define Halo        P[4].z
+
+// ---- Signal ----
+
+float4 Signal(V v) : SV_Target
+{
+    float3 c = Cell(v.Uv, Grid, TubeGamma);
+    if (Afterglow > 0) c = max(c, A.Load(int3(v.Pos.xy, 0)).rgb * Afterglow * float3(1, 0.86, 0.7)); // Red phosphors are the slowest.
+    return float4(c, 1);
+}
+
+// ---- Sweep ----
+
+static const float3x3 ToYiq = { 0.299, 0.587, 0.114, 0.5959, -0.2746, -0.3213, 0.2115, -0.5227, 0.3112 };
+static const float3x3 FromYiq = { 1, 0.956, 0.619, 1, -0.272, -0.647, 1, -1.106, 1.703 };
+
+float4 Sweep(V v) : SV_Target
+{
+    float x = v.Uv.x * Grid.x;
+    int y = (int)v.Pos.y, mid = (int)floor(x);
+    float s = sqrt(Spot * Spot + LumaBlur * LumaBlur);
+    if (ChromaBlur <= 0)
+    {
+        int r = min((int)ceil(s * 3), 8);
+        float3 sum = 0; float all = 0;
+        [loop] for (int i = -r; i <= r; i++)
+        {
+            float d = (mid + i + 0.5 - x) / s, w = exp(-0.5 * d * d);
+            int at = mid + i;
+            sum += (at >= 0 && at < (int)Grid.x) ? A.Load(int3(at, y, 0)).rgb * w : 0;
+            all += w;
+        }
+        return float4(sum / all, 1);
+    }
+    // The cable carries voltages and not light, so its blur happens before the tube turns them into light.
+    float sc = sqrt(s * s + ChromaBlur * ChromaBlur);
+    int r = min((int)ceil(sc * 2.5), 28);
+    float3 yiq = 0; float2 all2 = 0;
+    [loop] for (int i = -r; i <= r; i++)
+    {
+        float d = mid + i + 0.5 - x;
+        float2 w = exp(-0.5 * d * d / float2(s * s, sc * sc));
+        int at = mid + i;
+        if (at >= 0 && at < (int)Grid.x) yiq += mul(ToYiq, pow(max(A.Load(int3(at, y, 0)).rgb, 0), 1 / 2.2)) * w.xyy;
+        all2 += w;
+    }
+    return float4(pow(max(mul(FromYiq, yiq / all2.xyy), 0), 2.2), 1);
+}
+
+// ---- Glow ----
+
+float4 Blur(float2 uv, float2 way)
+{
+    float3 sum = 0; float all = 0;
+    [unroll] for (int i = -6; i <= 6; i++)
+    {
+        float w = exp(-0.5 * (i / 2.6) * (i / 2.6));
+        float2 at = uv + way * i;
+        sum += Outside(at) ? 0 : A.SampleLevel(Smooth, at, 0).rgb * w; // Beyond the edge there is no phosphor to scatter from.
+        all += w;
+    }
+    return float4(sum / all, 1);
+}
+float4 GlowAcross(V v) : SV_Target { return Blur(v.Uv, float2(P[5].x / Aspect, 0)); }
+float4 GlowDown(V v) : SV_Target { return Blur(v.Uv, float2(0, P[5].x)); }
+
+// ---- Tube ----
+
+float3 Erf(float3 x)
+{
+    float3 q = x * x;
+    return sign(x) * sqrt(1 - exp(-q * (1.2732395 + 0.147 * q) / (1 + 0.147 * q)));
+}
+
+float3 SweepAt(float2 uv)
+{
+    float3 c = A.SampleLevel(Smooth, uv, 0).rgb;
+    if (Miss != 0)
+    {
+        float2 d = float2(Miss / Grid.x, 0);
+        c.r = A.SampleLevel(Smooth, uv - d, 0).r;
+        c.b = A.SampleLevel(Smooth, uv + d, 0).b;
+    }
+    return c;
+}
+
+/// The light of the beams that pass near, over the height of one pixel. Bright parts of a line are wider, as more current makes a wider spot.
+float3 Beams(float2 uv, float tall)
+{
+    float y = uv.y * Grid.y;
+    float first = floor(y - 0.5) - 1;
+    float3 sum = 0;
+    [unroll] for (int i = 0; i < 4; i++)
+    {
+        float at = first + i;
+        if (at < 0 || at >= Grid.y) continue;
+        float3 c = SweepAt(float2(uv.x, (at + 0.5) / Grid.y));
+        float3 w = lerp(BeamThin, BeamWide, sqrt(saturate(c))) * 1.41421356;
+        float d = y - at - 0.5;
+        sum += c * (Erf((d + tall) / w) - Erf((d - tall) / w));
+    }
+    return sum / (4 * tall);
+}
+
+/// How much of a pixel lies in stripes of this width, one in each unit. Half is half a pixel in the same unit.
+float3 Stripes(float3 t, float3 width, float half_)
+{
+    float3 a = t + width * 0.5 - half_, b = t + width * 0.5 + half_;
+    return (floor(b) * width + min(frac(b), width) - floor(a) * width - min(frac(a), width)) / (2 * half_);
+}
+
+float3 Dots(float2 p, float3 area)
+{
+    // Each colour has a dot at every point of a lattice of triangles, and the three lattices fill each other's gaps.
+    static const float2 shift[3] = { float2(0, 0), float2(0.5, 0.2886751), float2(1, 0.5773503) };
+    float3 cover = 0;
+    float3 radius = sqrt(max(area * MaskPitch * MaskPitch * 0.2756644 - 0.0833, 0.01)); // Less what the soft edge adds.
+    [unroll] for (int c = 0; c < 3; c++)
+    {
+        float2 q = p / MaskPitch - shift[c];
+        float row = floor(q.y / 0.8660254), best = 9;
+        [unroll] for (int j = 0; j < 2; j++)
+        {
+            float r = row + j;
+            float2 d = float2(q.x - 0.5 * fmod(abs(r), 2), q.y - r * 0.8660254);
+            d.x -= round(d.x);
+            best = min(best, dot(d, d));
+        }
+        cover[c] = saturate(radius[c] - sqrt(best) * MaskPitch + 0.5);
+    }
+    return cover;
+}
+
+float3 Phosphors(float3 light, float2 p, float room)
+{
+    if (MaskKind < 0.5) return light;
+    float3 need = light / room; // The least part of the area that can give this much light.
+    float3 lit;
+    float across = 0.5 / MaskPitch;
+    float3 t = p.x / MaskPitch - float3(1, 3, 5) / 6;
+    if (MaskKind < 1.5) // Aperture grille: unbroken stripes.
+    {
+        float3 width = clamp(need, 0.25, 1);
+        lit = light / width * Stripes(t, width, across);
+    }
+    else if (MaskKind < 2.5) // Slot mask: stripes cut into slots, every other column half a slot lower.
+    {
+        float3 tall = clamp(need / 0.25, 0.82, 1);
+        float3 width = clamp(need / tall, 0.25, 1);
+        float pitch = MaskPitch * 1.3; // Never near the distance of the lines, which would beat with it.
+        float3 ty = p.y / pitch + 0.5 * fmod(abs(floor(t + 0.5)), 2);
+        lit = light / (width * tall) * Stripes(t, width, across) * Stripes(ty, tall, 0.5 / pitch);
+    }
+    else // Shadow mask: dots.
+    {
+        float3 area = clamp(need, 0.22, 1);
+        lit = lerp(light / area * Dots(p, area), light, smoothstep(0.55, 0.95, area));
+    }
+    return lerp(light, lit, MaskAmount);
+}
+
+float4 Tube(V v) : SV_Target
+{
+    float2 uv = Place(v.Pos.xy), c = uv * 2 - 1;
+    // The glass: the picture bends towards the corners, and keeps touching the middle of each side.
+    float2 bent = c * (1 + Curve * (c.yx * c.yx));
+    uv = bent * 0.5 + 0.5;
+    // How far inside the rounded edge, in pixels.
+    float2 half_ = DstRect.zw * 0.5, q = abs(bent) * half_ - half_ + Corner;
+    float edge = saturate(0.5 - (length(max(q, 0)) + min(max(q.x, q.y), 0) - Corner));
+    if (edge <= 0) return float4(To == 0 ? 0 : Out(0, 0).rgb, 1);
+
+    float3 light = Beams(uv, 0.5 * Grid.y / DstRect.w) * Gain;
+    if (Halo > 0) light = lerp(light, B.SampleLevel(Smooth, uv, 0).rgb * Gain, Halo);
+    light = Phosphors(light, uv * DstRect.zw, Room);
+    if (Glass > 0) light = lerp(light, B.SampleLevel(Smooth, uv, 0).rgb * Gain, Glass);
+    light *= 1 - Vignette * dot(c * c, c * c) * 0.5;
+    light = float3(dot(M0.xyz, light), dot(M1.xyz, light), dot(M2.xyz, light)); // The phosphors' own red, green and blue.
+    return Out(light * edge, v.Pos.xy);
+}

@@ -1,0 +1,10 @@
+{
+  "id": "filters",
+  "name": "Video filters",
+  "description": "Changes how films and games look: a picture tube with real phosphors and scanlines, VHS, film grain, black and white, an evening tint and more.",
+  "version": "1.0.0",
+  "api": 1,
+  "assembly": "VibeCast.Filters.dll",
+  "requires": {},
+  "icon": "M4 5H20V16H4ZM8 20H16M8 5V16M12 5V16M16 5V16"
+}

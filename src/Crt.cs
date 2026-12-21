@@ -1,0 +1,173 @@
+using System.Numerics;
+using Vortice.Direct3D11;
+
+namespace VibeCast.Filters;
+
+/// <summary>A picture tube, see shaders/crt.hlsl for how it is made.</summary>
+public sealed class Crt : VideoFilter
+{
+    public override string Id => "crt";
+    public override string Name => "Picture tube";
+    public override string Help => "Every line of the beam and every phosphor behind the mask, worked out for the exact pixels of this screen. In HDR they shine as brightly as on a real tube.";
+
+    internal static readonly string[] Masks = ["None", "Aperture grille", "Slot mask", "Shadow mask"], Signals = ["RGB", "S-Video", "Composite", "Antenna"], Colours = ["As they are", "American tube", "Japanese tube"];
+    internal static readonly int[] LineCounts = [0, 240, 360, 480, 576, 720];
+
+    public override IReadOnlyList<FilterSetting> Settings { get; } =
+    [
+        new("mask", "Phosphors", "How the colours are arranged behind the glass. Stripes for Trinitron tubes, slots for most televisions, dots for monitors.", 2, 0, 3, 1) { Names = Masks },
+        new("size", "Phosphor size", "100% is a large television. Smaller is a finer tube, if the screen has the pixels for it.", 1, 0.5, 3, 0.1),
+        new("strength", "Phosphor strength", "How dark it is between the phosphors.", 0.9, 0, 1, 0.05),
+        new("lines", "Gaps between lines", "How thin the beam is, and so how dark it gets between two lines.", 0.6, 0, 1, 0.05),
+        new("count", "Lines for films", "How many lines the tube has when the picture brings none of its own, as games do.", 3, 0, 5, 1) { Names = ["As many as fit", "240", "360", "480", "576", "720"] },
+        new("signal", "Cable", "How the picture reaches the tube. Many games were drawn for a composite cable, which mixes neighbouring pixels.", 1, 0, 3, 1) { Names = Signals },
+        new("sharp", "Focus", "How small the spot of the beam is from left to right.", 0.6, 0, 1, 0.05),
+        new("glow", "Glow", "Light that scatters in the glass around bright things.", 0.35, 0, 1, 0.05),
+        new("bend", "Curved glass", "0% is a flat tube.", 0.35, 0, 1, 0.05),
+        new("shade", "Darker corners", "A tube is a little darker where the beam travels further.", 0.3, 0, 1, 0.05),
+        new("align", "Colour misalignment", "Red and blue miss green a little, as on a tube that was moved around a lot.", 0, 0, 1, 0.05),
+        new("after", "Afterglow", "How long phosphors go on shining.", 0, 0, 0.9, 0.05),
+        new("colours", "Phosphor colours", "The red, green and blue of old tubes are not those of today.", 0, 0, 2, 1) { Names = Colours },
+        new("gamma", "Contrast", "2.2 keeps dark parts as they are. A real tube is near 2.4.", 2.3, 1.8, 2.8, 0.05) { Format = "0.00" },
+        new("bright", "Brightness", "On an HDR screen, 100% keeps all of the phosphors' structure. On others, less light leaves more of it in white areas.", 0.85, 0.4, 1.5, 0.05),
+    ];
+
+    private static FilterPreset Preset(string id, string name, string help, params (string Id, double Value)[] values) => new(id, name, help, values.ToDictionary(v => v.Id, v => v.Value));
+    public override IReadOnlyList<FilterPreset> Presets { get; } =
+    [
+        Preset("tv", "Living room television", "A good television of the nineties."),
+        Preset("trinitron", "Trinitron", "Fine unbroken stripes on almost flat glass.", ("mask", 1), ("size", 0.8), ("lines", 0.7), ("sharp", 0.75), ("bend", 0.1), ("shade", 0.15), ("glow", 0.25)),
+        Preset("studio", "Studio monitor", "The sharp lines of a broadcast monitor, straight from the console's RGB output.", ("mask", 1), ("size", 0.6), ("lines", 0.9), ("signal", 0), ("sharp", 0.95), ("bend", 0), ("shade", 0), ("glow", 0.15), ("strength", 0.8)),
+        Preset("arcade", "Arcade cabinet", "Coarse, bright and glowing.", ("mask", 2), ("size", 1.5), ("lines", 0.75), ("signal", 0), ("sharp", 0.6), ("glow", 0.55), ("bend", 0.45)),
+        Preset("computer", "Computer monitor", "Dots, and lines so close that they touch.", ("mask", 3), ("size", 0.7), ("lines", 0.3), ("signal", 0), ("sharp", 0.9), ("count", 5), ("bend", 0.3), ("glow", 0.2)),
+        Preset("old", "Old portable", "A small worn tube on an antenna.", ("mask", 2), ("size", 1.6), ("lines", 0.45), ("signal", 3), ("sharp", 0.2), ("glow", 0.7), ("bend", 0.9), ("shade", 0.7), ("align", 0.5), ("after", 0.35), ("colours", 1)),
+    ];
+
+    public override IFilterPass Create(nint device) => new CrtPass(device);
+
+    /// <summary>What the phosphors' red, green and blue are in the colours of today's screens, with their own white.</summary>
+    internal static float[,] Matrix(int colours)
+    {
+        double[,] today = Primaries((0.64, 0.33), (0.30, 0.60), (0.15, 0.06), (0.3127, 0.3290));
+        var tube = colours switch
+        {
+            1 => Primaries((0.630, 0.340), (0.310, 0.595), (0.155, 0.070), (0.3127, 0.3290)), // SMPTE C.
+            2 => Primaries((0.625, 0.340), (0.280, 0.595), (0.155, 0.070), (0.2831, 0.2971)), // P22 phosphors, set to the bluish 9300 K of Japanese sets.
+            _ => today,
+        };
+        var m = Times(Inverse(today), tube);
+        var top = Enumerable.Range(0, 3).Max(r => m[r, 0] + m[r, 1] + m[r, 2]); // White stays within the screen.
+        var f = new float[3, 3];
+        for (var r = 0; r < 3; r++) for (var c = 0; c < 3; c++) f[r, c] = (float)(m[r, c] / top);
+        return f;
+    }
+
+    private static double[,] Primaries((double X, double Y) r, (double X, double Y) g, (double X, double Y) b, (double X, double Y) w)
+    {
+        double[,] p = { { r.X / r.Y, g.X / g.Y, b.X / b.Y }, { 1, 1, 1 }, { (1 - r.X - r.Y) / r.Y, (1 - g.X - g.Y) / g.Y, (1 - b.X - b.Y) / b.Y } };
+        var i = Inverse(p);
+        double[] white = [w.X / w.Y, 1, (1 - w.X - w.Y) / w.Y];
+        for (var c = 0; c < 3; c++)
+        {
+            var s = i[c, 0] * white[0] + i[c, 1] * white[1] + i[c, 2] * white[2];
+            for (var row = 0; row < 3; row++) p[row, c] *= s;
+        }
+        return p;
+    }
+
+    private static double[,] Times(double[,] a, double[,] b)
+    {
+        var m = new double[3, 3];
+        for (var r = 0; r < 3; r++) for (var c = 0; c < 3; c++) for (var k = 0; k < 3; k++) m[r, c] += a[r, k] * b[k, c];
+        return m;
+    }
+
+    private static double[,] Inverse(double[,] m)
+    {
+        double C(int r, int c) => m[(r + 1) % 3, (c + 1) % 3] * m[(r + 2) % 3, (c + 2) % 3] - m[(r + 1) % 3, (c + 2) % 3] * m[(r + 2) % 3, (c + 1) % 3];
+        var d = m[0, 0] * C(0, 0) + m[0, 1] * C(0, 1) + m[0, 2] * C(0, 2);
+        var i = new double[3, 3];
+        for (var r = 0; r < 3; r++) for (var c = 0; c < 3; c++) i[c, r] = C(r, c) / d;
+        return i;
+    }
+
+    private sealed class CrtPass(nint device) : Pass(device)
+    {
+        private Layer? _signal, _before, _sweep, _small, _glow, _wide;
+        private long _last = -1;
+        private int _colours = -1;
+        private float[,] _matrix = Matrix(0);
+
+        protected override void Draw(ID3D11DeviceContext context, ID3D11ShaderResourceView source, ID3D11RenderTargetView target, in FilterFrame f, IReadOnlyDictionary<string, double> v)
+        {
+            float V(string id) => (float)v[id];
+            var film = f.Lines <= 0;
+            var aspect = f.W / f.H;
+            int lines = f.Lines, columns = f.Columns;
+            if (film)
+            {
+                // Never so many that a line gets less than three pixels: it could not be drawn as one.
+                lines = LineCounts[(int)V("count")] is > 0 and var n ? n : (int)f.H;
+                lines = Math.Max(120, Math.Min(lines, (int)(f.H / 3)));
+                columns = Math.Min((int)(lines * aspect * 1.6f), (int)f.W);
+            }
+            else if (columns <= 0) columns = (int)f.SourceW;
+            C.Grid = new(columns, lines);
+
+            // One phosphor triad in pixels. A whole number when nothing bends it, so that all are drawn alike.
+            var pitch = Math.Max(3, f.H / 360 * V("size"));
+            if (V("bend") == 0) pitch = MathF.Round(pitch);
+            var signal = (int)V("signal");
+            var wide = columns / 320f; // What a cable blurs is a part of the picture, not a number of columns.
+            var focus = V("sharp");
+            var thin = V("lines");
+            C.P[0] = new(0.42f - 0.27f * thin, 0.52f - 0.14f * thin, 0.62f - 0.34f * focus, signal switch { 0 => 0, 1 => 0.9f * wide, 2 => 2.1f * wide, _ => 3.4f * wide });
+            C.P[1] = new(V("mask"), pitch, V("strength"), V("bright"));
+            var bend = V("bend");
+            C.P[2] = new(0.045f * bend, 0.075f * bend, f.H * (0.004f + 0.05f * bend), 0.16f * V("glow"));
+            C.P[3] = new(V("align") * wide * 1.1f, V("shade"), V("after"), V("gamma"));
+            C.P[4] = new(aspect, signal switch { 0 or 1 => 0, 2 => 0.45f * wide, _ => 0.8f * wide }, 0.10f * V("glow"), 0);
+            if (_colours != (int)V("colours")) _matrix = Matrix(_colours = (int)V("colours"));
+            if (f.From != FrameColour.Pq) (C.M0, C.M1, C.M2) = (Row(0), Row(1), Row(2)); // An HDR film has more colours than any tube, and keeps them.
+
+            var keep = V("after") > 0;
+            if (keep && _signal is not null) (_signal, _before) = (_before, _signal);
+            var before = keep && _before is { } b && b.Width == columns && b.Height == lines && _last >= 0 && f.Number >= _last && f.Number - _last < 8 ? _before : null;
+            if (before is null) C.P[3].Z = 0;
+            if (f.Number == _last) C.P[3].Z = 0; // The same picture drawn again does not fade.
+            _last = f.Number;
+            var at = Fit(ref _signal, columns, lines);
+            Step(context, "Signal", at.Target, columns, lines, source, before?.View);
+
+            var width = (int)Math.Min(MathF.Ceiling(f.W), 4096);
+            var sweep = Fit(ref _sweep, width, lines);
+            Step(context, "Sweep", sweep.Target, width, lines, null, at.View);
+
+            Layer? glow = null;
+            if (V("glow") > 0)
+            {
+                // Two sizes of glow: a tight one, and from that a wide one.
+                int gh = 180, gw = Math.Max(16, (int)(gh * aspect));
+                C.P[5].X = 0.0034f;
+                var small = Fit(ref _small, gw, gh);
+                glow = Fit(ref _glow, gw, gh);
+                Step(context, "GlowAcross", small.Target, gw, gh, null, at.View);
+                Step(context, "GlowDown", glow.Target, gw, gh, null, small.View);
+                C.P[5].X = 0.011f;
+                var far = Fit(ref _wide, gw, gh);
+                Step(context, "GlowAcross", small.Target, gw, gh, null, glow.View);
+                Step(context, "GlowDown", far.Target, gw, gh, null, small.View);
+                glow = far;
+            }
+            Step(context, "Tube", target, f.TargetWidth, f.TargetHeight, null, sweep.View, glow?.View ?? at.View);
+        }
+
+        private Vector4 Row(int r) => new(_matrix[r, 0], _matrix[r, 1], _matrix[r, 2], 0);
+
+        public override void Dispose()
+        {
+            foreach (var l in new[] { _signal, _before, _sweep, _small, _glow, _wide }) l?.Dispose();
+            base.Dispose();
+        }
+    }
+}
