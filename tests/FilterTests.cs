@@ -20,6 +20,21 @@ public sealed class FilterTests(ITestOutputHelper output) : IDisposable
         return (float)(sum / ((x1 - x0) * (y1 - y0)));
     }
 
+    /// <summary>What an eye far away sees at a place: the light around it, with no hard border that would cut a line in two.</summary>
+    private static float Seen(float[] light, int width, int x, int y, double sigma)
+    {
+        var r = (int)(sigma * 3.5);
+        double sum = 0, all = 0;
+        for (var j = -r; j <= r; j++)
+            for (var i = -r; i <= r; i++)
+            {
+                var w = Math.Exp(-0.5 * (i * i + j * j) / (sigma * sigma));
+                sum += w * light[((y + j) * width + x + i) * 3 + 1];
+                all += w;
+            }
+        return (float)(sum / all);
+    }
+
     /// <summary>A test picture. A real one can be given with VIBECAST_PICTURE.</summary>
     private static (int, int, byte[]) Picture(int width, int height)
     {
@@ -67,12 +82,14 @@ public sealed class FilterTests(ITestOutputHelper output) : IDisposable
     public void ShowsNoMoire(int width, int height)
     {
         // A plain grey stays plain when looked at from far, on curved glass too, where every line and phosphor has its own size.
-        foreach (var mask in new[] { 1.0, 2, 3 })
+        List<string> bad = [];
+        foreach (var (mask, grey, lines, columns) in from m in new[] { 1.0, 2, 3 } from g in new byte[] { 60, 90, 115, 130, 140, 150, 165, 190, 230 } from l in new[] { (224, 256), (0, 0) } select (m, g, l.Item1, l.Item2))
         {
-            var light = _bench.Draw(new Crt(), Of("crt", null, ("mask", mask), ("strength", 1), ("glow", 0), ("shade", 0), ("bend", 0.5)), Flat(256, 224, 140, 140, 140), width, height, 224, 256).Light;
-            var blocks = (from ty in Enumerable.Range(4, 8) from tx in Enumerable.Range(4, 8) select Mean(light, 1, width, tx * width / 16, (tx + 1) * width / 16, ty * height / 16, (ty + 1) * height / 16)).ToList();
-            Assert.True(blocks.Max() / blocks.Min() < 1.05, $"mask {mask}: from {blocks.Min()} to {blocks.Max()}");
+            var light = _bench.Draw(new Crt(), Of("crt", null, ("mask", mask), ("strength", 1), ("glow", 0), ("shade", 0), ("bend", 0.5)), Flat(256, 224, grey, grey, grey), width, height, lines, columns).Light;
+            var blocks = (from ty in Enumerable.Range(16, 32) from tx in Enumerable.Range(16, 32) select Seen(light, width, tx * width / 64, ty * height / 64, height * 0.008)).ToList();
+            if (blocks.Max() / blocks.Min() > 1.04) bad.Add($"mask {mask}, grey {grey}, {lines} lines: from {blocks.Min():0.000} to {blocks.Max():0.000}");
         }
+        Assert.True(bad.Count == 0, string.Join("\n", bad));
     }
 
     [Fact]

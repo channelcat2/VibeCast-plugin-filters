@@ -34,7 +34,7 @@
 
 float4 Signal(V v) : SV_Target
 {
-    float3 c = Cell(v.Uv, Grid, TubeGamma);
+    float3 c = min(Cell(v.Uv, Grid, TubeGamma), max(Room, 1)); // What the screen cannot show must not glow either.
     if (Afterglow > 0) c = max(c, A.Load(int3(v.Pos.xy, 0)).rgb * Afterglow * float3(1, 0.86, 0.7)); // Red phosphors are the slowest.
     return float4(c, 1);
 }
