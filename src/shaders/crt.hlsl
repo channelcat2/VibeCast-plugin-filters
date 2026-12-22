@@ -41,26 +41,29 @@
 
 // ---- Signal ----
 
-/// One pixel of the console, from the many of an emulator that draws finer. Their mean would be soft: letters and textures were smoothed when they
-/// were drawn larger, and the mean smooths them once more, so that a white line of one pixel between black ones comes out grey. Counting the middle
-/// for more undoes that. Slanted edges stay smooth, as the console itself smoothed them. Never brighter or darker than what is there.
+/// What the middle has more or less than both of its sides. Nothing at an edge, where one side is like the middle.
+float3 Ridge(float3 one, float3 middle, float3 other) { return max(middle - max(one, other), 0) + min(middle - min(one, other), 0); }
+
+/// One pixel of the console, from the many of an emulator that draws finer. Their mean gives slanted edges the smooth steps that the console gave them.
+/// But letters were smoothed when they were drawn larger, and the mean smooths them once more, so that a white line of one pixel between black ones
+/// comes out grey. What stands out from both of its sides gets back what it lost by that.
 float3 Console(float2 uv)
 {
-    float2 ratio = SrcRect.zw / Grid;
-    int2 n = clamp((int2)ceil(ratio - 0.01), 1, 4);
-    float3 sum = 0, low = 1e6, high = 0; float all = 0;
+    int2 n = clamp((int2)ceil(SrcRect.zw / Grid - 0.01), 1, 4);
+    float3 sum = 0, across[3] = { (float3)0, (float3)0, (float3)0 }, down[3] = { (float3)0, (float3)0, (float3)0 };
     [loop] for (int y = 0; y < n.y; y++)
         [loop] for (int x = 0; x < n.x; x++)
         {
-            float2 at = (float2(x, y) + 0.5) / n - 0.5;
-            float2 w = 1 + 2.6 * cos(6.2831853 * at);
-            float3 c = Read(uv + at / Grid);
-            sum += c * w.x * w.y;
-            all += w.x * w.y;
-            low = min(low, c);
-            high = max(high, c);
+            float3 c = Read(uv + ((float2(x, y) + 0.5) / n - 0.5) / Grid);
+            sum += c;
+            float3 row = float3(y == 0, y > 0 && y < n.y - 1, y == n.y - 1), column = float3(x == 0, x > 0 && x < n.x - 1, x == n.x - 1);
+            [unroll] for (int i = 0; i < 3; i++) { across[i] += c * column[i]; down[i] += c * row[i]; }
         }
-    return Light(clamp(sum / all, low, high), TubeGamma);
+    float3 mean = sum / (n.x * n.y);
+    // A line of one pixel, three or four times as large, is this much brighter in its middle than its mean.
+    if (n.x > 2) mean += Ridge(across[0] / n.y, across[1] / (n.y * (n.x - 2)), across[2] / n.y) * (n.x == 3 ? 0.67 : 1);
+    if (n.y > 2) mean += Ridge(down[0] / n.x, down[1] / (n.x * (n.y - 2)), down[2] / n.x) * (n.y == 3 ? 0.67 : 1);
+    return Light(saturate(mean), TubeGamma);
 }
 
 float4 Signal(V v) : SV_Target
