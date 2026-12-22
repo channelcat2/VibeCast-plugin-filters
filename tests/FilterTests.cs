@@ -195,7 +195,7 @@ public sealed class FilterTests(ITestOutputHelper output) : IDisposable
                     {
                         float a = Mean(both, 1, w, near - 6, near + 6, 340, 380), b = Mean(both, 1, w, far - 6, far + 6, 340, 380);
                         output.WriteLine($"{name}: {a / one:0.000} beside the edge, {b / one:0.000} away");
-                        Assert.InRange(a / b, 0.93, 1.07);
+                        Assert.InRange(a / b, 0.94, 1.06);
                     }
                 }
     }

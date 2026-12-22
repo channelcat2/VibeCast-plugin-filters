@@ -37,7 +37,7 @@ float4 SpreadDown(V v) : SV_Target { return Spread(v.Uv, float2(0, P[7].x / DstS
 float4 Lines(V v) : SV_Target
 {
     float4 m = A.SampleLevel(Smooth, v.Uv, 0);
-    float a = max(m.y - m.x * m.x, 0); a = a / (a + 0.004);
+    float a = max(m.y - m.x * m.x, 0); a = a / (a + 0.001);
     return float4(a, m.x * (1 - a), m.z, 1);
 }
 float Around(float2 uv, float y) { float4 k = A.SampleLevel(Smooth, uv, 0); return k.x * y + k.y; }
