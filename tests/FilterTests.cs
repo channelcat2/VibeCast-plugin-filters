@@ -54,9 +54,9 @@ public sealed class FilterTests(ITestOutputHelper output) : IDisposable
     public void PhosphorsAndLinesKeepTheBrightness(int mask, double grey)
     {
         var level = (byte)Math.Round(255 * Math.Pow(grey, 1 / 2.2));
-        foreach (var size in new[] { 0.7, 1, 1.7 })
+        foreach (var (size, bloom) in from z in new[] { 0.7, 1, 1.7 } from b in new[] { 0.0, 1 } select (z, b))
         {
-            var choice = Of("crt", null, ("mask", mask), ("strength", 1), ("size", size), ("glow", 0), ("shade", 0), ("bend", 0), ("gamma", 2.2), ("bright", 1), ("signal", 0));
+            var choice = Of("crt", null, ("mask", mask), ("strength", 1), ("size", size), ("glow", 0), ("shade", 0), ("bend", 0), ("gamma", 2.2), ("bright", 1), ("signal", 0), ("bloom", bloom));
             var hdr = _bench.Draw(new Crt(), choice, Flat(256, 224, level, level, level), 2880, 2160, 224, 256, FrameColour.Pq, 200, 1600).Light;
             for (var c = 0; c < 3; c++) Assert.InRange(Mean(hdr, c, 2880, 1000, 1900, 700, 1500) / 200, grey * 0.96, grey * 1.04);
             var sdr = _bench.Draw(new Crt(), choice, Flat(256, 224, level, level, level), 2880, 2160, 224, 256).Light;
@@ -120,11 +120,11 @@ public sealed class FilterTests(ITestOutputHelper output) : IDisposable
     {
         // A plain grey stays plain when looked at from far, on curved glass too, where every line and phosphor has its own size.
         List<string> bad = [];
-        foreach (var (mask, grey, lines, columns) in from m in new[] { 1.0, 2, 3 } from g in new byte[] { 60, 90, 115, 130, 140, 150, 165, 190, 230 } from l in new[] { (224, 256), (0, 0) } select (m, g, l.Item1, l.Item2))
+        foreach (var (mask, grey, lines, columns, bloom) in from b in new[] { 0.0, 1 } from m in new[] { 1.0, 2, 3 } from g in new byte[] { 60, 90, 115, 130, 140, 150, 165, 190, 230 } from l in new[] { (224, 256), (0, 0) } select (m, g, l.Item1, l.Item2, b))
         {
-            var light = _bench.Draw(new Crt(), Of("crt", null, ("mask", mask), ("strength", 1), ("glow", 0), ("shade", 0), ("bend", 0.5)), Flat(256, 224, grey, grey, grey), width, height, lines, columns).Light;
+            var light = _bench.Draw(new Crt(), Of("crt", null, ("mask", mask), ("strength", 1), ("glow", 0), ("shade", 0), ("bend", 0.5), ("bloom", bloom)), Flat(256, 224, grey, grey, grey), width, height, lines, columns).Light;
             var blocks = (from ty in Enumerable.Range(16, 32) from tx in Enumerable.Range(16, 32) select Seen(light, width, tx * width / 64, ty * height / 64, height * 0.008)).ToList();
-            if (blocks.Max() / blocks.Min() > 1.04) bad.Add($"mask {mask}, grey {grey}, {lines} lines: from {blocks.Min():0.000} to {blocks.Max():0.000}");
+            if (blocks.Max() / blocks.Min() > 1.04) bad.Add($"bloom {bloom}, mask {mask}, grey {grey}, {lines} lines: from {blocks.Min():0.000} to {blocks.Max():0.000}");
         }
         Assert.True(bad.Count == 0, string.Join("\n", bad));
     }
@@ -311,5 +311,38 @@ public sealed class FilterTests(ITestOutputHelper output) : IDisposable
                 if (nearX < 0.51 || nearY < 0.51) continue;
                 for (var c = 0; c < 3; c++) Assert.InRange(light[(y * width + x) * 3 + c] - bytes[((int)v * w + (int)u) * 4 + 2 - c] / 255f, -0.03f, 0.03f);
             }
+    }
+
+    /// <summary>In HDR too, the phosphors of the vivid television take more room the brighter they are. Those of the living room keep their size there.</summary>
+    [Fact]
+    public void PhosphorsGrowWithLight()
+    {
+        byte[] greys = [40, 90, 140, 190, 255];
+        double[] Sizes(string preset) => [.. greys.Select(g =>
+        {
+            var light = _bench.Draw(new Crt(), Of("crt", preset, ("glow", 0), ("shade", 0), ("bend", 0)), Flat(256, 224, g, g, g), 2880, 2160, 224, 256, FrameColour.Pq, 250, 1000, shot: $"phosphors-{preset}-{g}").Light;
+            // Along the middle of a line, how much of the width shines, counting a half lit pixel as half.
+            var row = Enumerable.Range(1070, 20).MaxBy(y => Enumerable.Range(1200, 60).Sum(x => light[(y * 2880 + x) * 3 + 1]));
+            var green = Enumerable.Range(1200, 60).Select(x => light[(row * 2880 + x) * 3 + 1]).ToArray();
+            var dark = green.Min();
+            return green.Sum(v => (v - dark) / (green.Max() - dark)) / 60;
+        })];
+        double[] living = Sizes("tv"), vivid = Sizes("vivid");
+        output.WriteLine($"living room {string.Join(" ", living.Select(v => v.ToString("0.00")))}, vivid {string.Join(" ", vivid.Select(v => v.ToString("0.00")))}");
+        Assert.InRange(living.Max() / living.Min(), 1, 1.05);
+        for (var i = 1; i < vivid.Length; i++) Assert.True(vivid[i] > vivid[i - 1] * 1.02);
+        Assert.True(vivid[^1] > vivid[0] * 1.35);
+    }
+
+    [Fact]
+    public void VividColoursAreStrongerAndGreyStaysGrey()
+    {
+        foreach (var to in new[] { FrameColour.Sdr, FrameColour.Pq })
+        {
+            float[] Of3(string preset, byte r, byte g, byte b) { var l = _bench.Draw(new Crt(), Of("crt", preset), Flat(256, 224, r, g, b), 1440, 1080, 224, 256, to, 250, 1000).Light; return [.. Enumerable.Range(0, 3).Select(c => Mean(l, c, 1440, 500, 950, 350, 750))]; }
+            static double Strength(float[] c) => (c.Max() - c.Min()) / c.Max();
+            foreach (var (r, g, b) in new (byte, byte, byte)[] { (170, 80, 30), (120, 160, 80), (90, 150, 220), (200, 150, 120) }) Assert.True(Strength(Of3("vivid", r, g, b)) > Strength(Of3("tv", r, g, b)) * 1.02);
+            Assert.InRange(Strength(Of3("vivid", 150, 150, 150)), 0, 0.02);
+        }
     }
 }

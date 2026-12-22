@@ -18,6 +18,7 @@ public sealed class Crt : VideoFilter
         new("mask", "Phosphors", "How the colours are arranged behind the glass. Stripes for Trinitron tubes, slots for most televisions, dots for monitors.", 2, 0, 3, 1) { Names = Masks },
         new("size", "Phosphor size", "100% is a large television. Smaller is a finer tube, if the screen has the pixels for it.", 1, 0.5, 3, 0.1),
         new("strength", "Phosphor strength", "How dark it is between the phosphors.", 0.9, 0, 1, 0.05),
+        new("bloom", "Phosphors grow with light", "How much more room each phosphor takes the brighter it is. At 0% they only grow when the screen can't show their light otherwise, which in HDR is almost never.", 0, 0, 1, 0.05),
         new("lines", "Gaps between lines", "How thin the beam is, and so how dark it gets between two lines.", 0.6, 0, 1, 0.05),
         new("count", "Lines for films", "How many lines the tube has when the picture brings none of its own, as games do.", 3, 0, 5, 1) { Names = ["As many as fit", "240", "360", "480", "576", "720"] },
         new("signal", "Cable", "How the picture reaches the tube. Many games were drawn for a composite cable, which mixes neighbouring pixels.", 1, 0, 3, 1) { Names = Signals },
@@ -29,6 +30,7 @@ public sealed class Crt : VideoFilter
         new("align", "Colour misalignment", "Red and blue miss green a little, as on a tube that was moved around a lot.", 0, 0, 1, 0.05),
         new("after", "Afterglow", "How long phosphors go on shining.", 0, 0, 0.9, 0.05),
         new("colours", "Phosphor colours", "The red, green and blue of old tubes are not those of today.", 0, 0, 3, 1) { Names = Colours },
+        new("vivid", "Colour strength", "100% keeps the colours as the picture has them. White and grey stay as they are at any strength.", 1, 0.5, 1.6, 0.05),
         new("gamma", "Contrast", "2.2 keeps dark parts as they are. A real tube is near 2.4.", 2.3, 1.8, 2.8, 0.05) { Format = "0.00" },
         new("bright", "Brightness", "On an HDR screen, 100% keeps all of the phosphors' structure. On others, less light leaves more of it in white areas.", 0.85, 0.4, 2, 0.05),
     ];
@@ -37,6 +39,7 @@ public sealed class Crt : VideoFilter
     public override IReadOnlyList<FilterPreset> Presets { get; } =
     [
         Preset("tv", "Living room television", "A good television of the nineties."),
+        Preset("vivid", "Vivid television", "The living room television with rich, bright colours, and phosphors that swell with their light.", ("vivid", 1.3), ("bright", 1), ("bloom", 0.7), ("shade", 0.15)),
         Preset("trinitron", "Trinitron", "Fine unbroken stripes on almost flat glass.", ("mask", 1), ("size", 0.8), ("lines", 0.7), ("sharp", 0.75), ("bend", 0.1), ("shade", 0.15), ("glow", 0.25)),
         Preset("studio", "Studio monitor", "The sharp lines of a broadcast monitor, straight from the console's RGB output.", ("mask", 1), ("size", 0.6), ("lines", 0.9), ("signal", 0), ("sharp", 0.95), ("bend", 0), ("shade", 0), ("glow", 0.15), ("strength", 0.8)),
         Preset("megatron", "Megatron monitor", "Phosphors at full strength with nothing lit between them, and no glow. Made for bright HDR screens, after the Sony Megatron shader of RetroArch.", ("mask", 1), ("size", 0.6), ("strength", 1), ("lines", 0.95), ("signal", 0), ("sharp", 0.8), ("glow", 0), ("bend", 0), ("shade", 0), ("colours", 1), ("bright", 1)),
@@ -66,12 +69,17 @@ public sealed class Crt : VideoFilter
     }
 
     /// <summary>From the signal to the red, green and blue of the screen itself: BT.709 for an ordinary one, P3 for one with HDR.</summary>
-    internal static float[,] ToScreen(int colours, FrameColour from, FrameColour to)
+    internal static float[,] ToScreen(int colours, FrameColour from, FrameColour to, double vivid = 1)
     {
         double[,] today = Primaries((0.64, 0.33), (0.30, 0.60), (0.15, 0.06), (0.3127, 0.3290)), film = Primaries((0.708, 0.292), (0.170, 0.797), (0.131, 0.046), (0.3127, 0.3290)), p3 = Primaries((0.680, 0.320), (0.265, 0.690), (0.150, 0.060), (0.3127, 0.3290));
         var m = new double[3, 3];
         var tube = Matrix(from == FrameColour.Pq ? 0 : colours); // An HDR film has more colours than any tube, and keeps them.
         for (var r = 0; r < 3; r++) for (var c = 0; c < 3; c++) m[r, c] = tube[r, c];
+        // Away from grey by the same step for every colour. Before the colours of the screen, as those of an HDR screen have room for what BT.709 has not.
+        double[] grey = from == FrameColour.Pq ? [0.2627, 0.6780, 0.0593] : [0.2126, 0.7152, 0.0722];
+        var strong = new double[3, 3];
+        for (var r = 0; r < 3; r++) for (var c = 0; c < 3; c++) strong[r, c] = (r == c ? vivid : 0) + (1 - vivid) * grey[c];
+        m = Times(m, strong);
         if (to != FrameColour.Sdr) m = Times(Times(Inverse(p3), from == FrameColour.Pq ? film : today), m);
         var f = new float[3, 3];
         for (var r = 0; r < 3; r++) for (var c = 0; c < 3; c++) f[r, c] = (float)m[r, c];
@@ -111,7 +119,7 @@ public sealed class Crt : VideoFilter
     {
         private Layer? _signal, _before, _sweep, _small, _glow, _wide;
         private long _last = -1;
-        private (int, FrameColour, FrameColour)? _kind;
+        private (int, FrameColour, FrameColour, double)? _kind;
         private float[,] _matrix = Matrix(0);
 
         protected override void Draw(ID3D11DeviceContext context, ID3D11ShaderResourceView source, ID3D11RenderTargetView target, in FilterFrame f, IReadOnlyDictionary<string, double> v)
@@ -178,9 +186,10 @@ public sealed class Crt : VideoFilter
             C.P[2] = new(0.045f * bend, 0.075f * bend, f.H * (0.004f + 0.05f * bend), 0.16f * V("glow"));
             C.P[3] = new(V("align") * wide * 1.1f, V("shade"), V("after"), V("gamma"));
             C.P[4] = new(aspect, signal switch { 0 or 1 => 0, 2 => 0.45f * wide, _ => 0.8f * wide }, 0.10f * V("glow"), straight ? 1 : 0);
-            var kind = ((int)V("colours"), f.From, f.To);
-            if (_kind != kind) (_kind, _matrix) = (kind, ToScreen(kind.Item1, f.From, f.To));
+            var kind = ((int)V("colours"), f.From, f.To, v["vivid"]);
+            if (_kind != kind) (_kind, _matrix) = (kind, ToScreen(kind.Item1, f.From, f.To, kind.Item4));
             (C.M0, C.M1, C.M2) = (Row(0), Row(1), Row(2));
+            C.M1.W = V("bloom");
             C.M0.W = !film && f.From == FrameColour.Sdr && (f.SourceW > columns * 1.4f || f.SourceH > lines * 1.4f) ? 1 : 0; // One axis may be finer alone.
 
             var keep = V("after") > 0;

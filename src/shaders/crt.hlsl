@@ -37,6 +37,7 @@
 #define Narrowest   P[6].w  // the least width of a stripe, in triads
 #define Parts       P[7].xyz // how far red, green and blue lie from the middle of a pixel of this screen, in pixels
 #define Shortest    P[7].w  // the least height of a slot, in slots
+#define Bloom       M1.w    // how much the lit part of a phosphor grows with its light, also where the screen could show it all in the narrowest
 #define Finer       M0.w    // the picture is of a game that the emulator draws finer than its console did
 
 // ---- Signal ----
@@ -200,24 +201,25 @@ float3 Phosphors(float3 light, float2 p, float room)
 {
     if (MaskKind < 0.5) return light;
     float3 need = light / room; // The least part of the area that can give this much light.
+    float3 grown = Bloom * sqrt(saturate(light));
     float3 lit;
     float across = 0.5 / MaskPitch;
     float3 t = p.x / MaskPitch - Centres;
     if (MaskKind < 1.5) // Aperture grille: unbroken stripes.
     {
-        float3 width = clamp(need, Narrowest, 1);
+        float3 width = clamp(max(need, lerp(Narrowest, max(Narrowest, 0.75), grown)), Narrowest, 1);
         lit = light / width * Stripes(t, width, across);
     }
     else if (MaskKind < 2.5) // Slot mask: stripes cut into slots, every other column half a slot lower.
     {
-        float3 tall = clamp(need / Narrowest, Shortest, 1);
-        float3 width = clamp(need / tall, Narrowest, 1);
+        float3 tall = clamp(max(need / Narrowest, lerp(Shortest, 1, grown * 0.5)), Shortest, 1);
+        float3 width = clamp(max(need / tall, lerp(Narrowest, max(Narrowest, 0.75), grown)), Narrowest, 1);
         float3 ty = p.y / SlotPitch - SlotTop + 0.5 * fmod(abs(floor(t + 0.5)), 2);
         lit = light / (width * tall) * Stripes(t, width, across) * Stripes(ty, tall, 0.5 / SlotPitch);
     }
     else // Shadow mask: dots.
     {
-        float3 area = clamp(need, 0.22, 1);
+        float3 area = clamp(max(need, lerp(0.22, 0.5, grown)), 0.22, 1);
         lit = lerp(light / area * Dots(p, area), light, smoothstep(0.55, 0.95, area));
     }
     return lerp(light, lit, MaskAmount);
