@@ -2,6 +2,10 @@
 
 A plugin for [VibeCast](https://github.com/channelcat2/VibeCast) that changes how films and games look. Add it under **Settings > Plugins**. Then choose **Filter** in the menu of a film. Every filter has parts that can be turned, and the picture follows at once.
 
+![One film with five filters](https://channelcat2.github.io/VibeCast/pictures/filters.webp)
+
+**[How to use it](https://channelcat2.github.io/VibeCast/filters.html)** · [Get VibeCast](https://channelcat2.github.io/VibeCast/)
+
 | Filter | What it does |
 | --- | --- |
 | Picture tube | A CRT, worked out for the exact pixels of the screen: the beam line by line, the phosphors behind a Trinitron, slot or dot mask, glow in the glass, the curve, and the cable before it |
@@ -29,7 +33,7 @@ dotnet test tests
 dotnet build src -c Release
 ```
 
-`lib` holds the two libraries of VibeCast that it is built against. [How plugins work](https://github.com/channelcat2/VibeCast/blob/main/docs/plugins.md) says how to try a build in VibeCast, and how a version is published.
+`lib` holds the two libraries of VibeCast that it is built against. [How plugins work](https://channelcat2.github.io/VibeCast/make-a-plugin.html) says how to try a build in VibeCast, and how a version is published.
 
 The shaders in `src/shaders` are compiled into `src/shaders/compiled` when the Windows SDK is there. Without it, the compiled ones are used as they are.
 
