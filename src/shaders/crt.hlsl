@@ -37,12 +37,35 @@
 #define Narrowest   P[6].w  // the least width of a stripe, in triads
 #define Parts       P[7].xyz // how far red, green and blue lie from the middle of a pixel of this screen, in pixels
 #define Shortest    P[7].w  // the least height of a slot, in slots
+#define Finer       M0.w    // the picture is of a game that the emulator draws finer than its console did
 
 // ---- Signal ----
 
+/// One pixel of the console, from the many of an emulator that draws finer. Their mean would be soft: letters and textures were smoothed when they
+/// were drawn larger, and the mean smooths them once more, so that a white line of one pixel between black ones comes out grey. Counting the middle
+/// for more undoes that. Slanted edges stay smooth, as the console itself smoothed them. Never brighter or darker than what is there.
+float3 Console(float2 uv)
+{
+    float2 ratio = SrcRect.zw / Grid;
+    int2 n = clamp((int2)ceil(ratio - 0.01), 1, 4);
+    float3 sum = 0, low = 1e6, high = 0; float all = 0;
+    [loop] for (int y = 0; y < n.y; y++)
+        [loop] for (int x = 0; x < n.x; x++)
+        {
+            float2 at = (float2(x, y) + 0.5) / n - 0.5;
+            float2 w = 1 + 2.6 * cos(6.2831853 * at);
+            float3 c = Read(uv + at / Grid);
+            sum += c * w.x * w.y;
+            all += w.x * w.y;
+            low = min(low, c);
+            high = max(high, c);
+        }
+    return Light(clamp(sum / all, low, high), TubeGamma);
+}
+
 float4 Signal(V v) : SV_Target
 {
-    float3 c = min(Cell(v.Uv, Grid, TubeGamma), max(Room, 1)); // What the screen cannot show must not glow either.
+    float3 c = min(Finer > 0 ? Console(v.Uv) : Cell(v.Uv, Grid, TubeGamma), max(Room, 1)); // What the screen cannot show must not glow either.
     if (Afterglow > 0) c = max(c, A.Load(int3(v.Pos.xy, 0)).rgb * Afterglow * float3(1, 0.86, 0.7)); // Red phosphors are the slowest.
     return float4(c, 1);
 }

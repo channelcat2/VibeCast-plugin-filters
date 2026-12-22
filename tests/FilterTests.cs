@@ -259,6 +259,40 @@ public sealed class FilterTests(ITestOutputHelper output) : IDisposable
                 }
     }
 
+    /// <summary>An emulator that draws finer than its console smooths letters and textures. On the tube they must be as clear as the console's own.</summary>
+    [Theory, InlineData(3), InlineData(4), InlineData(6)]
+    public void FinerPicturesStayClear(int finer)
+    {
+        const int W = 320, H = 240;
+        static byte Shade(int x, int y) => x < 0 || y < 0 || x >= W || y >= H ? (byte)20 : x < W / 2 ? (byte)(x % 3 == 0 ? 230 : 20) : (byte)(y % 3 == 0 ? 230 : 20); // Lines of one pixel.
+        byte[] Drawn(int n)
+        {
+            var bytes = new byte[W * n * H * n * 4];
+            for (var y = 0; y < H * n; y++)
+                for (var x = 0; x < W * n; x++)
+                {
+                    double u = (x + 0.5) / n - 0.5, v = (y + 0.5) / n - 0.5;
+                    int i = (int)Math.Floor(u), j = (int)Math.Floor(v);
+                    double a = u - i, b = v - j;
+                    var c = (byte)Math.Round((Shade(i, j) * (1 - a) + Shade(i + 1, j) * a) * (1 - b) + (Shade(i, j + 1) * (1 - a) + Shade(i + 1, j + 1) * a) * b);
+                    var at = (y * W * n + x) * 4;
+                    (bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]) = (c, c, c, 255);
+                }
+            return bytes;
+        }
+        var own = _bench.Draw(new Crt(), Of("crt", "studio"), (W, H, Drawn(1)), 1440, 1080, H, W).Light;
+        var fine = _bench.Draw(new Crt(), Of("crt", "studio"), (W * finer, H * finer, Drawn(finer)), 1440, 1080, H, W).Light;
+        double Apart(float[] l) // How much the lines stand out from what is between them.
+        {
+            double sum = 0, square = 0, n = 0;
+            for (var i = 0; i < l.Length; i++) { sum += l[i]; square += (double)l[i] * l[i]; n++; }
+            return Math.Sqrt(square / n - sum / n * (sum / n));
+        }
+        output.WriteLine($"{finer} times: {Apart(fine):0.0000}, the console's own {Apart(own):0.0000}");
+        Assert.InRange(Apart(fine) / Apart(own), 0.92, 1.05);
+        Assert.InRange(fine.Average() / own.Average(), 0.93, 1.07);
+    }
+
     /// <summary>A pixel of a game keeps its own colour up to its edge, and edges are one pixel of the screen at most. Also at sizes that don't divide evenly.</summary>
     [Theory]
     [InlineData(1280, 1120, 256, 224)]

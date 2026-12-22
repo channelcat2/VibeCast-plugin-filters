@@ -181,6 +181,7 @@ public sealed class Crt : VideoFilter
             var kind = ((int)V("colours"), f.From, f.To);
             if (_kind != kind) (_kind, _matrix) = (kind, ToScreen(kind.Item1, f.From, f.To));
             (C.M0, C.M1, C.M2) = (Row(0), Row(1), Row(2));
+            C.M0.W = !film && f.From == FrameColour.Sdr && (f.SourceW > columns * 1.4f || f.SourceH > lines * 1.4f) ? 1 : 0; // One axis may be finer alone.
 
             var keep = V("after") > 0;
             if (keep && _signal is not null) (_signal, _before) = (_before, _signal);
