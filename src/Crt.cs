@@ -40,7 +40,7 @@ public sealed class Crt : VideoFilter
     public override IReadOnlyList<FilterPreset> Presets { get; } =
     [
         Preset("tv", "Living room television", "A good television of the nineties."),
-        Preset("vivid", "Vivid television", "The living room television with rich, bright colours, and phosphors that swell with their light.", ("vivid", 1.3), ("bright", 1), ("bloom", 0.7), ("shade", 0.15)),
+        Preset("vivid", "Vivid television", "The living room television, brighter, and with phosphors that swell with their light.", ("bright", 1), ("bloom", 0.7), ("shade", 0.15)),
         Preset("trinitron", "Trinitron", "Fine unbroken stripes on almost flat glass.", ("mask", 1), ("size", 0.8), ("lines", 0.7), ("sharp", 0.75), ("bend", 0.1), ("shade", 0.15), ("glow", 0.25)),
         Preset("studio", "Studio monitor", "The sharp lines of a broadcast monitor, straight from the console's RGB output.", ("mask", 1), ("size", 0.6), ("lines", 0.9), ("signal", 0), ("sharp", 0.95), ("bend", 0), ("shade", 0), ("glow", 0.15), ("strength", 0.8)),
         Preset("megatron", "Megatron monitor", "Phosphors at full strength with nothing lit between them, and no glow. Darker without HDR, as the phosphors stay apart in white too. After the Sony Megatron shader of RetroArch.", ("mask", 1), ("size", 0.6), ("strength", 1), ("apart", 1), ("lines", 0.95), ("signal", 0), ("sharp", 0.8), ("glow", 0), ("bend", 0), ("shade", 0), ("colours", 1), ("bright", 1)),

@@ -335,14 +335,14 @@ public sealed class FilterTests(ITestOutputHelper output) : IDisposable
     }
 
     [Fact]
-    public void VividColoursAreStrongerAndGreyStaysGrey()
+    public void StrongerColoursLeaveGreyGrey()
     {
         foreach (var to in new[] { FrameColour.Sdr, FrameColour.Pq })
         {
-            float[] Of3(string preset, byte r, byte g, byte b) { var l = _bench.Draw(new Crt(), Of("crt", preset), Flat(256, 224, r, g, b), 1440, 1080, 224, 256, to, 250, 1000).Light; return [.. Enumerable.Range(0, 3).Select(c => Mean(l, c, 1440, 500, 950, 350, 750))]; }
+            float[] Of3(double vivid, byte r, byte g, byte b) { var l = _bench.Draw(new Crt(), Of("crt", "vivid", ("vivid", vivid)), Flat(256, 224, r, g, b), 1440, 1080, 224, 256, to, 250, 1000).Light; return [.. Enumerable.Range(0, 3).Select(c => Mean(l, c, 1440, 500, 950, 350, 750))]; }
             static double Strength(float[] c) => (c.Max() - c.Min()) / c.Max();
-            foreach (var (r, g, b) in new (byte, byte, byte)[] { (120, 160, 80), (90, 150, 220), (200, 150, 120) }) Assert.True(Strength(Of3("vivid", r, g, b)) > Strength(Of3("tv", r, g, b)) * 1.02);
-            Assert.InRange(Strength(Of3("vivid", 150, 150, 150)), 0, 0.02);
+            foreach (var (r, g, b) in new (byte, byte, byte)[] { (120, 160, 80), (90, 150, 220), (200, 150, 120) }) Assert.True(Strength(Of3(1.3, r, g, b)) > Strength(Of3(1, r, g, b)) * 1.02);
+            Assert.InRange(Strength(Of3(1.3, 150, 150, 150)), 0, 0.02);
         }
     }
 
