@@ -24,6 +24,7 @@ public sealed class Crt : VideoFilter
         new("sharp", "Focus", "How small the spot of the beam is from left to right.", 0.6, 0, 1, 0.05),
         new("glow", "Glow", "Light that scatters in the glass around bright things.", 0.35, 0, 1, 0.05),
         new("bend", "Curved glass", "0% is a flat tube.", 0.35, 0, 1, 0.05),
+        new("warp", "Phosphors bend with the glass", "As on a real tube. The bent rows don't fit the pixels of this screen, which shows as curved lines in bright scenes, most of all near the corners.", 0, 0, 1, 1) { Names = ["No", "Yes"] },
         new("shade", "Darker corners", "A tube is a little darker where the beam travels further.", 0.3, 0, 1, 0.05),
         new("align", "Colour misalignment", "Red and blue miss green a little, as on a tube that was moved around a lot.", 0, 0, 1, 0.05),
         new("after", "Afterglow", "How long phosphors go on shining.", 0, 0, 0.9, 0.05),
@@ -123,7 +124,12 @@ public sealed class Crt : VideoFilter
                 var near = pitch * 0.866f / line;
                 if (near is > 0.75f and < 1.35f) pitch = line / 0.866f * (0.75f * line / 0.866f >= 4 ? 0.75f : 1.35f);
             }
-            if (V("bend") == 0) pitch = MathF.Round(pitch);
+            var straight = V("bend") == 0 || V("warp") == 0;
+            if (straight && V("mask") != 3) pitch = MathF.Round(pitch); // Dots keep the distance that was chosen for their rows.
+            // Slots stand in every other column half a slot lower, so that there are two rows in the height of one, which must not beat with the lines either.
+            var slot = pitch * 1.3f;
+            if (slot / 2 * lines / f.H is > 0.7f and < 1.45f) slot = 1.4f * f.H / lines >= pitch ? 1.4f * f.H / lines : 2.9f * f.H / lines;
+            C.P[5].Y = slot;
             var signal = (int)V("signal");
             var wide = columns / 320f; // What a cable blurs is a part of the picture, not a number of columns.
             var focus = V("sharp");
@@ -133,7 +139,7 @@ public sealed class Crt : VideoFilter
             var bend = V("bend");
             C.P[2] = new(0.045f * bend, 0.075f * bend, f.H * (0.004f + 0.05f * bend), 0.16f * V("glow"));
             C.P[3] = new(V("align") * wide * 1.1f, V("shade"), V("after"), V("gamma"));
-            C.P[4] = new(aspect, signal switch { 0 or 1 => 0, 2 => 0.45f * wide, _ => 0.8f * wide }, 0.10f * V("glow"), 0);
+            C.P[4] = new(aspect, signal switch { 0 or 1 => 0, 2 => 0.45f * wide, _ => 0.8f * wide }, 0.10f * V("glow"), straight ? 1 : 0);
             if (_colours != (int)V("colours")) _matrix = Matrix(_colours = (int)V("colours"));
             if (f.From != FrameColour.Pq) (C.M0, C.M1, C.M2) = (Row(0), Row(1), Row(2)); // An HDR film has more colours than any tube, and keeps them.
 

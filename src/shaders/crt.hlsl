@@ -29,6 +29,8 @@
 #define Aspect      P[4].x
 #define LumaBlur    P[4].y
 #define Halo        P[4].z
+#define SlotPitch   P[5].y
+#define Straight    P[4].w  // the phosphors keep to the pixels of the screen, however the picture is bent
 
 // ---- Signal ----
 
@@ -177,9 +179,8 @@ float3 Phosphors(float3 light, float2 p, float room)
     {
         float3 tall = clamp(need / 0.25, 0.82, 1);
         float3 width = clamp(need / tall, 0.25, 1);
-        float pitch = MaskPitch * 1.3; // Never near the distance of the lines, which would beat with it.
-        float3 ty = p.y / pitch + 0.5 * fmod(abs(floor(t + 0.5)), 2);
-        lit = light / (width * tall) * Stripes(t, width, across) * Stripes(ty, tall, 0.5 / pitch);
+        float3 ty = p.y / SlotPitch + 0.5 * fmod(abs(floor(t + 0.5)), 2);
+        lit = light / (width * tall) * Stripes(t, width, across) * Stripes(ty, tall, 0.5 / SlotPitch);
     }
     else // Shadow mask: dots.
     {
@@ -202,7 +203,8 @@ float4 Tube(V v) : SV_Target
 
     float3 light = Beams(uv, 0.5 * Grid.y / DstRect.w) * Gain;
     if (Halo > 0) light = lerp(light, B.SampleLevel(Smooth, uv, 0).rgb * Gain, Halo);
-    light = Phosphors(light, uv * DstRect.zw, Room);
+    // Bent phosphors fall on the pixels a little differently from place to place, and where the light is cut off at what the screen can show, that is seen as curved bands.
+    light = Phosphors(light, Straight > 0 ? v.Pos.xy - round(DstRect.xy) : uv * DstRect.zw, Room);
     if (Glass > 0) light = lerp(light, B.SampleLevel(Smooth, uv, 0).rgb * Gain, Glass);
     light *= 1 - Vignette * dot(c * c, c * c) * 0.5;
     light = float3(dot(M0.xyz, light), dot(M1.xyz, light), dot(M2.xyz, light)); // The phosphors' own red, green and blue.

@@ -92,6 +92,29 @@ public sealed class FilterTests(ITestOutputHelper output) : IDisposable
         Assert.True(bad.Count == 0, string.Join("\n", bad));
     }
 
+    /// <summary>White areas show no curved bands on curved glass, also near the corners, and in every colour.</summary>
+    [Theory]
+    [InlineData(1920, 1080)] [InlineData(3840, 2160)]
+    public void BrightScenesShowNoBands(int width, int height)
+    {
+        List<string> bad = [];
+        foreach (var preset in new Crt().Presets)
+            foreach (var (to, peak) in new[] { (FrameColour.Sdr, 0f), (FrameColour.Pq, 1000f), (FrameColour.Pq, 600f) })
+                foreach (var grey in new byte[] { 200, 255 })
+                {
+                    var light = _bench.Draw(new Crt(), Of("crt", preset.Id, ("glow", 0), ("shade", 0), ("after", 0)), Flat(256, 224, grey, grey, grey), width, height, 0, 0, to, 200, peak).Light;
+                    // What is brighter than the screen can be is cut off by the screen.
+                    if (to == FrameColour.Pq) for (var i = 0; i < light.Length; i++) light[i] = Math.Min(light[i], 600);
+                    for (var c = 0; c < 3; c++)
+                    {
+                        var channel = Enumerable.Range(0, width * height).SelectMany(i => new[] { 0, light[i * 3 + c], 0 }).ToArray();
+                        var blocks = (from ty in Enumerable.Range(5, 55) from tx in Enumerable.Range(4, 57) where ty % 3 == 0 || tx % 3 == 0 select Seen(channel, width, tx * width / 64, ty * height / 64, height * 0.006)).ToList();
+                        if (blocks.Max() / blocks.Min() > 1.03) bad.Add($"{preset.Id}, {to} {peak}, grey {grey}, colour {c}: from {blocks.Min():0.000} to {blocks.Max():0.000}");
+                    }
+                }
+        Assert.True(bad.Count == 0, string.Join("\n", bad));
+    }
+
     [Fact]
     public void EveryFilterDrawsAndLeavesBlackBarsBlack()
     {
