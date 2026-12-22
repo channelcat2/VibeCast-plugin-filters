@@ -24,7 +24,7 @@ A plugin for [VibeCast](https://github.com/channelcat2/VibeCast) that changes ho
 
 - The picture tube looks best on a 4K screen, where each phosphor gets pixels of its own. In HDR the phosphors can be as bright as on a real tube, so the picture is not darker for having them.
 - **Megatron monitor** is for bright HDR screens: phosphors at full strength and nothing lit between them.
-- An LG OLED television has its colours in another order than most screens. Choose it under **Settings > Video filters**, and the phosphors fall on the right ones.
+- An LG OLED television has its colours in another order than most screens. Choose it under **Settings > Plugins > Video filters**, and the phosphors fall on the right ones.
 - It takes about 0.5 ms for a 4K picture on an RTX 4090.
 - It works for films from Plex and for games. The streaming services can't be filtered, because their players draw the picture themselves.
 - Without a filter, nothing touches the picture. HDR and Dolby playback are then exactly as before.
