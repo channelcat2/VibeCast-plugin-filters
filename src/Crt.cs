@@ -19,6 +19,7 @@ public sealed class Crt : VideoFilter
         new("size", "Phosphor size", "100% is a large television. Smaller is a finer tube, if the screen has the pixels for it.", 1, 0.5, 3, 0.1),
         new("strength", "Phosphor strength", "How dark it is between the phosphors.", 0.9, 0, 1, 0.05),
         new("bloom", "Phosphors grow with light", "How much more room each phosphor takes the brighter it is. At 0% they only grow when the screen can't show their light otherwise, which in HDR is almost never.", 0, 0, 1, 0.05),
+        new("apart", "Keep phosphors apart in white", "White gets no brighter than the screen can show with dark left between the phosphors. The less bright the screen, the darker the picture, most of all without HDR.", 0, 0, 1, 1) { Names = ["No", "Yes"] },
         new("lines", "Gaps between lines", "How thin the beam is, and so how dark it gets between two lines.", 0.6, 0, 1, 0.05),
         new("count", "Lines for films", "How many lines the tube has when the picture brings none of its own, as games do.", 3, 0, 5, 1) { Names = ["As many as fit", "240", "360", "480", "576", "720"] },
         new("signal", "Cable", "How the picture reaches the tube. Many games were drawn for a composite cable, which mixes neighbouring pixels.", 1, 0, 3, 1) { Names = Signals },
@@ -42,7 +43,7 @@ public sealed class Crt : VideoFilter
         Preset("vivid", "Vivid television", "The living room television with rich, bright colours, and phosphors that swell with their light.", ("vivid", 1.3), ("bright", 1), ("bloom", 0.7), ("shade", 0.15)),
         Preset("trinitron", "Trinitron", "Fine unbroken stripes on almost flat glass.", ("mask", 1), ("size", 0.8), ("lines", 0.7), ("sharp", 0.75), ("bend", 0.1), ("shade", 0.15), ("glow", 0.25)),
         Preset("studio", "Studio monitor", "The sharp lines of a broadcast monitor, straight from the console's RGB output.", ("mask", 1), ("size", 0.6), ("lines", 0.9), ("signal", 0), ("sharp", 0.95), ("bend", 0), ("shade", 0), ("glow", 0.15), ("strength", 0.8)),
-        Preset("megatron", "Megatron monitor", "Phosphors at full strength with nothing lit between them, and no glow. Made for bright HDR screens, after the Sony Megatron shader of RetroArch.", ("mask", 1), ("size", 0.6), ("strength", 1), ("lines", 0.95), ("signal", 0), ("sharp", 0.8), ("glow", 0), ("bend", 0), ("shade", 0), ("colours", 1), ("bright", 1)),
+        Preset("megatron", "Megatron monitor", "Phosphors at full strength with nothing lit between them, and no glow. Darker without HDR, as the phosphors stay apart in white too. After the Sony Megatron shader of RetroArch.", ("mask", 1), ("size", 0.6), ("strength", 1), ("apart", 1), ("lines", 0.95), ("signal", 0), ("sharp", 0.8), ("glow", 0), ("bend", 0), ("shade", 0), ("colours", 1), ("bright", 1)),
         Preset("arcade", "Arcade cabinet", "Coarse, bright and glowing.", ("mask", 2), ("size", 1.5), ("lines", 0.75), ("signal", 0), ("sharp", 0.6), ("glow", 0.55), ("bend", 0.45)),
         Preset("computer", "Computer monitor", "Dots, and lines so close that they touch.", ("mask", 3), ("size", 0.7), ("lines", 0.3), ("signal", 0), ("sharp", 0.9), ("count", 5), ("bend", 0.3), ("glow", 0.2)),
         Preset("old", "Old portable", "A small worn tube on an antenna.", ("mask", 2), ("size", 1.6), ("lines", 0.45), ("signal", 3), ("sharp", 0.2), ("glow", 0.7), ("bend", 0.9), ("shade", 0.7), ("align", 0.5), ("after", 0.35), ("colours", 1)),
@@ -181,7 +182,15 @@ public sealed class Crt : VideoFilter
             // The lines of a fine monitor stay apart in white too. That needs a screen that can go well above white, or it would only be darker.
             var apart = Math.Clamp((thin - 0.7f) / 0.3f, 0, 1) * Math.Clamp((C.Room - 1) / 3, 0, 1);
             C.P[0] = new(0.42f - 0.27f * thin, 0.52f - 0.14f * thin - 0.14f * apart, 0.62f - 0.34f * focus, signal switch { 0 => 0, 1 => 0.9f * wide, 2 => 2.1f * wide, _ => 3.4f * wide });
-            C.P[1] = new(V("mask"), pitch, V("strength"), V("bright"));
+            var gain = V("bright");
+            if (V("apart") > 0 && V("mask") > 0)
+            {
+                // The middle of a line is brighter than its mean. A screen with little room above white may fill a little more of a triad, or it would be very dark.
+                var peak = Math.Max(1, 1 / (C.P[0].Y * 2.5066f));
+                var filled = 0.55f - 0.15f * Math.Clamp((C.Room - 1) / 1.4f, 0, 1);
+                gain = Math.Min(gain, C.Room * filled / peak);
+            }
+            C.P[1] = new(V("mask"), pitch, V("strength"), gain);
             var bend = V("bend");
             C.P[2] = new(0.045f * bend, 0.075f * bend, f.H * (0.004f + 0.05f * bend), 0.16f * V("glow"));
             C.P[3] = new(V("align") * wide * 1.1f, V("shade"), V("after"), V("gamma"));

@@ -227,7 +227,7 @@ public sealed class FilterTests(ITestOutputHelper output) : IDisposable
     {
         foreach (var f in All)
             foreach (var (what, lines, columns, picture) in new[] { ("game", 224, 256, Picture(256, 224)), ("film", 0, 0, Picture(3840, 2160)) })
-                output.WriteLine($"{f.Id} {what}: {_bench.Draw(f, Of(f.Id, f.Presets.FirstOrDefault()?.Id), picture, 3840, 2160, lines, columns, FrameColour.Pq, times: 100).Milliseconds:0.00} ms");
+                output.WriteLine($"{f.Id} {what}: {_bench.Draw(f, Of(f.Id, f.Presets.FirstOrDefault()?.Id), picture, 3840, 2160, lines, columns, FrameColour.Pq, times: Environment.GetEnvironmentVariable("VIBECAST_SOFTWARE") == "1" ? 3 : 100).Milliseconds:0.00} ms");
     }
 
     [Fact]
@@ -343,6 +343,27 @@ public sealed class FilterTests(ITestOutputHelper output) : IDisposable
             static double Strength(float[] c) => (c.Max() - c.Min()) / c.Max();
             foreach (var (r, g, b) in new (byte, byte, byte)[] { (120, 160, 80), (90, 150, 220), (200, 150, 120) }) Assert.True(Strength(Of3("vivid", r, g, b)) > Strength(Of3("tv", r, g, b)) * 1.02);
             Assert.InRange(Strength(Of3("vivid", 150, 150, 150)), 0, 0.02);
+        }
+    }
+
+    /// <summary>The Megatron monitor keeps every step between dark and white, and its phosphors stay apart in white, with HDR and without.</summary>
+    [Fact]
+    public void MegatronIsNotBlownOut()
+    {
+        foreach (var (to, peak) in new[] { (FrameColour.Sdr, 0f), (FrameColour.Pq, 600f), (FrameColour.Pq, 1000f) })
+        {
+            var white = 0f;
+            foreach (var g in new byte[] { 255, 60, 140, 200 })
+            {
+                var one = to == FrameColour.Pq ? 250 : 1;
+                var light = _bench.Draw(new Crt(), Of("crt", "megatron"), Flat(256, 224, g, g, g), 2880, 2160, 224, 256, to, 250, peak, shot: $"mega2-{to}{peak}-{g}").Light;
+                var part = Enumerable.Range(1000, 97).SelectMany(y => Enumerable.Range(1200, 240).Select(x => light[(y * 2880 + x) * 3 + 1] / one)).Order().ToArray();
+                float mean = part.Average(), dark = part[part.Length / 20], bright = part[part.Length * 19 / 20];
+                output.WriteLine($"{to}{peak} grey {g}: mean {mean:0.000}, dark {dark:0.000}, bright {bright:0.000}, contrast {(bright - dark) / mean:0.00}");
+                if (g == 255) white = mean;
+                Assert.InRange(mean / white / Math.Pow(g / 255.0, 2.3), 0.94, 1.06); // White that is cut off would be too dark for the greys.
+                Assert.True((bright - dark) / mean > 1.4);
+            }
         }
     }
 }
