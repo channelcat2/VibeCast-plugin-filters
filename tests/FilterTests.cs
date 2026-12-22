@@ -152,4 +152,24 @@ public sealed class FilterTests(ITestOutputHelper output) : IDisposable
             }
         _bench.Draw(new Crt(), Of("crt", "tv"), picture, 2880, 2160, 224, 256, FrameColour.Pq, shot: "game-hdr", times: 3);
     }
+
+    /// <summary>A pixel of a game keeps its own colour up to its edge, and edges are one pixel of the screen at most. Also at sizes that don't divide evenly.</summary>
+    [Theory]
+    [InlineData(1280, 1120, 256, 224)]
+    [InlineData(1411, 1080, 256, 224)]
+    [InlineData(2880, 2160, 1024, 896)] // Finer tilted ground.
+    public void SharpPixelsKeepTheirColours(int width, int height, int w, int h)
+    {
+        var random = new Random(5);
+        var bytes = Enumerable.Range(0, w * h).SelectMany(_ => new[] { (byte)(random.Next(2) * 255), (byte)(random.Next(2) * 255), (byte)(random.Next(2) * 255), (byte)255 }).ToArray();
+        var (light, _) = _bench.Draw(Look1.All.First(f => f.Id == "sharp"), Of("sharp"), (w, h, bytes), width, height, 224, 256, shot: $"sharp{width}");
+        for (var y = 0; y < height; y++)
+            for (var x = 0; x < width; x++)
+            {
+                double u = (x + 0.5) * w / width, v = (y + 0.5) * h / height;
+                double nearX = Math.Abs(u - Math.Round(u)) * width / w, nearY = Math.Abs(v - Math.Round(v)) * height / h; // Pixels of the screen to the next edge.
+                if (nearX < 0.51 || nearY < 0.51) continue;
+                for (var c = 0; c < 3; c++) Assert.InRange(light[(y * width + x) * 3 + c] - bytes[((int)v * w + (int)u) * 4 + 2 - c] / 255f, -0.03f, 0.03f);
+            }
+    }
 }

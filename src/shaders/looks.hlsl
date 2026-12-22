@@ -20,12 +20,9 @@ float4 Plain(V v) : SV_Target { START; return Out(Light(Read(uv), G), v.Pos.xy);
 float4 Sharp(V v) : SV_Target
 {
     START;
-    float2 cells = Grid, at = uv * cells, per = DstRect.zw / cells, i = floor(at), f = at - i;
-    f = saturate((f - 0.5) * per * lerp(1, 0.35, P[0].x) + 0.5);
-    float2 next = i + (at - i < 0.5 ? -1 : 1);
-    float2 mixed = i + 0.5 + (f - 0.5);
-    // Between texel centres, in light.
-    float2 base = floor(mixed - 0.5), t = mixed - 0.5 - base;
+    float2 cells = Grid, at = uv * cells - 0.5, per = DstRect.zw / cells;
+    // From the middle of one pixel to that of the next, the change happens on the edge between them.
+    float2 base = floor(at), t = saturate((at - base - 0.5) * per * lerp(1, 0.35, P[0].x) + 0.5);
     float3 a = Cell((base + 0.5) / cells, cells, G), b = Cell((base + float2(1.5, 0.5)) / cells, cells, G);
     float3 c = Cell((base + float2(0.5, 1.5)) / cells, cells, G), d = Cell((base + 1.5) / cells, cells, G);
     return Out(lerp(lerp(a, b, t.x), lerp(c, d, t.x), t.y), v.Pos.xy);

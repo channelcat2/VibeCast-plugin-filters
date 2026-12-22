@@ -26,11 +26,18 @@ public sealed class Look1 : VideoFilter
     /// <summary>The pixels of a game are its own. A film is cut into as many lines as chosen.</summary>
     private static (int, int) Blocks(FilterFrame f, IReadOnlyDictionary<string, double> v) =>
         f.Lines > 0 ? (f.Columns, f.Lines) : ((int)MathF.Round((float)v["rows"] * f.W / f.H), (int)v["rows"]);
+    /// <summary>The same, but a game that draws finer than the console did keeps all of it, as far as the screen has pixels.</summary>
+    private static (int, int) Points(FilterFrame f, IReadOnlyDictionary<string, double> v)
+    {
+        if (f.Lines <= 0) return Blocks(f, v);
+        int Fine(float source, float room) { var by = 1; while (source / by > room) by++; return (int)(source / by); }
+        return (Fine(f.SourceW, f.W), Fine(f.SourceH, f.H));
+    }
     private static readonly FilterSetting Rows = new("rows", "Lines for films", "How many lines of pixels a film is cut into. Games bring their own.", 240, 120, 480, 20) { Format = "0" };
 
     public static IReadOnlyList<VideoFilter> All { get; } =
     [
-        new Look1("sharp", "Sharp pixels", "Every pixel of a game as an even square with clean edges.", "Sharp", false, [Part("soft", "Softness", "How gently one pixel passes into the next.", 0), Rows], null, Blocks),
+        new Look1("sharp", "Sharp pixels", "Every pixel of a game as an even square with clean edges.", "Sharp", false, [Part("soft", "Softness", "How gently one pixel passes into the next.", 0), Rows], null, Points),
         new Look1("handheld", "Handheld screen", "The small screen of a handheld, with the red, green and blue of every pixel.", "Lcd", false,
         [
             Part("cells", "Colour stripes", "How clearly the three parts of a pixel show.", 0.6), Part("gaps", "Gaps between lines", "The dark line between two rows.", 0.8),
