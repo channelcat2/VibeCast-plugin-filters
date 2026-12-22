@@ -9,17 +9,22 @@ A plugin for [VibeCast](https://github.com/channelcat2/VibeCast) that changes ho
 | Filter | What it does |
 | --- | --- |
 | Picture tube | A CRT, worked out for the exact pixels of the screen: the beam line by line, the phosphors behind a Trinitron, slot or dot mask, glow in the glass, the curve, and the cable before it |
+| Radiance | Lamps, skies and sparks get their light back, and the picture more depth. On an HDR screen, ordinary films and games get close to HDR |
+| Ultra detail | Fine detail and texture without halos. Smooths away noise and blocky compression |
+| Cinema colour | The colours of a modern film: golden hour, blockbuster, moonlight, silver or neon |
+| Cinema lens | Light that blooms, blue streaks from lamps, and darker corners, as from a film camera |
+| Redrawn pixels | The pixels of a game drawn anew as smooth shapes with clean edges |
 | Sharp pixels | Every pixel of a game as an even square with clean edges |
 | Handheld screen | The small screen of a handheld, with its three colours in every pixel |
 | Video tape | Soft, noisy colours that run, and lines that tremble |
 | Film grain | From fine 35 mm to coarse 8 mm |
 | Black and white | Today's film, a red filter, or early film |
-| Evening | Warmer and darker, with dark scenes still readable |
-| Crisp | A little more detail |
 
 ## Good to know
 
 - The picture tube looks best on a 4K screen, where each phosphor gets pixels of its own. In HDR the phosphors can be as bright as on a real tube, so the picture is not darker for having them.
+- **Megatron monitor** is for bright HDR screens: phosphors at full strength and nothing lit between them.
+- An LG OLED television has its colours in another order than most screens. Choose it under **Settings > Video filters**, and the phosphors fall on the right ones.
 - It takes about 0.5 ms for a 4K picture on an RTX 4090.
 - It works for films from Plex and for games. The streaming services can't be filtered, because their players draw the picture themselves.
 - Without a filter, nothing touches the picture. HDR and Dolby playback are then exactly as before.
@@ -40,3 +45,5 @@ The shaders in `src/shaders` are compiled into `src/shaders/compiled` when the W
 ## Licence
 
 GNU General Public License, version 2 or any later version. See [LICENSE](LICENSE). Includes Vortice.Windows (MIT).
+
+Ideas, but no code, come from three others: the order of the phosphors for each kind of screen from the [Sony Megatron Colour Video Monitor](https://forums.libretro.com/t/sony-megatron-colour-video-monitor/36109) by MajorPainInTheCactus, the rules for redrawn pixels from xBR by Hyllian, and the way to avoid halos from Guided Image Filtering by He, Sun and Tang.

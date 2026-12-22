@@ -8,7 +8,7 @@
 // Nothing here is a pattern laid over the picture. Beams and phosphors are shapes whose light is integrated over the area of
 // each pixel, which is why they neither shimmer nor make moire at any size. And light is conserved: a phosphor covers a part
 // of the area, so it is that much brighter. When the screen cannot go so bright, the lit part widens instead, as on a real tube
-// where bright areas bloom. The mean brightness therefore stays right with any mask, and an HDR screen shows the whole structure.
+// where bright areas bloom. Each colour of a pixel is worked out for the place where the screen really has it. The mean brightness therefore stays right with any mask, and an HDR screen shows the whole structure.
 #include "common.hlsli"
 
 #define BeamThin    P[0].x
@@ -29,8 +29,14 @@
 #define Aspect      P[4].x
 #define LumaBlur    P[4].y
 #define Halo        P[4].z
-#define SlotPitch   P[5].y
+#define SlotPitch   P[5].y  // the height of a slot, or of a row of dots
 #define Straight    P[4].w  // the phosphors keep to the pixels of the screen, however the picture is bent
+#define MissDown    P[5].z  // lines that red and blue miss green by
+#define SlotTop     P[5].w  // where the middle of a slot is, in slots
+#define Centres     P[6].xyz // where the middle of each colour's stripe is, in triads, as seen from that colour's own part of a pixel
+#define Narrowest   P[6].w  // the least width of a stripe, in triads
+#define Parts       P[7].xyz // how far red, green and blue lie from the middle of a pixel of this screen, in pixels
+#define Shortest    P[7].w  // the least height of a slot, in slots
 
 // ---- Signal ----
 
@@ -128,7 +134,7 @@ float3 Beams(float2 uv, float tall)
         if (at < 0 || at >= Grid.y) continue;
         float3 c = SweepAt(float2(uv.x, (at + 0.5) / Grid.y));
         float3 w = lerp(BeamThin, BeamWide, sqrt(saturate(c))) * 1.41421356;
-        float d = y - at - 0.5;
+        float3 d = y - at - 0.5 + float3(MissDown, 0, -MissDown);
         sum += c * (Erf((d + tall) / w) - Erf((d - tall) / w));
     }
     return sum / (4 * tall);
@@ -144,21 +150,22 @@ float3 Stripes(float3 t, float3 width, float half_)
 float3 Dots(float2 p, float3 area)
 {
     // Each colour has a dot at every point of a lattice of triangles, and the three lattices fill each other's gaps.
-    static const float2 shift[3] = { float2(0, 0), float2(0.5, 0.2886751), float2(1, 0.5773503) };
+    static const float2 shift[3] = { float2(0, 0), float2(0.5, 1 / 3.0), float2(1, 2 / 3.0) };
     float3 cover = 0;
-    float3 radius = sqrt(max(area * MaskPitch * MaskPitch * 0.2756644 - 0.0833, 0.01)); // Less what the soft edge adds.
+    float3 radius = sqrt(max(area * MaskPitch * SlotPitch * 0.3183099 - 0.0833, 0.01)); // Less what the soft edge adds.
     [unroll] for (int c = 0; c < 3; c++)
     {
-        float2 q = p / MaskPitch - shift[c];
-        float row = floor(q.y / 0.8660254), best = 9;
+        float2 q = float2(p.x + Parts[c], p.y) / float2(MaskPitch, SlotPitch) - shift[c];
+        float row = floor(q.y), best = 1e6;
         [unroll] for (int j = 0; j < 2; j++)
         {
             float r = row + j;
-            float2 d = float2(q.x - 0.5 * fmod(abs(r), 2), q.y - r * 0.8660254);
+            float2 d = float2(q.x - 0.5 * fmod(abs(r), 2), q.y - r);
             d.x -= round(d.x);
+            d *= float2(MaskPitch, SlotPitch);
             best = min(best, dot(d, d));
         }
-        cover[c] = saturate(radius[c] - sqrt(best) * MaskPitch + 0.5);
+        cover[c] = saturate(radius[c] - sqrt(best) + 0.5);
     }
     return cover;
 }
@@ -169,17 +176,17 @@ float3 Phosphors(float3 light, float2 p, float room)
     float3 need = light / room; // The least part of the area that can give this much light.
     float3 lit;
     float across = 0.5 / MaskPitch;
-    float3 t = p.x / MaskPitch - float3(1, 3, 5) / 6;
+    float3 t = p.x / MaskPitch - Centres;
     if (MaskKind < 1.5) // Aperture grille: unbroken stripes.
     {
-        float3 width = clamp(need, 0.25, 1);
+        float3 width = clamp(need, Narrowest, 1);
         lit = light / width * Stripes(t, width, across);
     }
     else if (MaskKind < 2.5) // Slot mask: stripes cut into slots, every other column half a slot lower.
     {
-        float3 tall = clamp(need / 0.25, 0.82, 1);
-        float3 width = clamp(need / tall, 0.25, 1);
-        float3 ty = p.y / SlotPitch + 0.5 * fmod(abs(floor(t + 0.5)), 2);
+        float3 tall = clamp(need / Narrowest, Shortest, 1);
+        float3 width = clamp(need / tall, Narrowest, 1);
+        float3 ty = p.y / SlotPitch - SlotTop + 0.5 * fmod(abs(floor(t + 0.5)), 2);
         lit = light / (width * tall) * Stripes(t, width, across) * Stripes(ty, tall, 0.5 / SlotPitch);
     }
     else // Shadow mask: dots.
@@ -189,6 +196,13 @@ float3 Phosphors(float3 light, float2 p, float room)
     }
     return lerp(light, lit, MaskAmount);
 }
+
+/// From the signal to what the parts of this screen's pixels shine: first the phosphors' own red, green and blue, then those of the screen.
+float3 Screen(float3 light) { return max(float3(dot(M0.xyz, light), dot(M1.xyz, light), dot(M2.xyz, light)), 0); }
+
+/// An HDR screen gets P3, which is about what the parts of its pixels shine. A red phosphor in the red of BT.709 would light up its green a little too.
+static const float3x3 P3To2020 = { 0.753833, 0.198597, 0.047570, 0.045744, 0.941777, 0.012479, -0.001210, 0.017602, 0.983609 };
+static const float3x3 P3To709 = { 1.224940, -0.224940, 0, -0.042057, 1.042057, 0, -0.019638, -0.078636, 1.098274 };
 
 float4 Tube(V v) : SV_Target
 {
@@ -204,9 +218,11 @@ float4 Tube(V v) : SV_Target
     float3 light = Beams(uv, 0.5 * Grid.y / DstRect.w) * Gain;
     if (Halo > 0) light = lerp(light, B.SampleLevel(Smooth, uv, 0).rgb * Gain, Halo);
     // Bent phosphors fall on the pixels a little differently from place to place, and where the light is cut off at what the screen can show, that is seen as curved bands.
-    light = Phosphors(light, Straight > 0 ? v.Pos.xy - round(DstRect.xy) : uv * DstRect.zw, Room);
-    if (Glass > 0) light = lerp(light, B.SampleLevel(Smooth, uv, 0).rgb * Gain, Glass);
+    light = Phosphors(Screen(light), Straight > 0 ? v.Pos.xy - round(DstRect.xy) : uv * DstRect.zw, Room);
+    if (Glass > 0) light = lerp(light, Screen(B.SampleLevel(Smooth, uv, 0).rgb * Gain), Glass);
     light *= 1 - Vignette * dot(c * c, c * c) * 0.5;
-    light = float3(dot(M0.xyz, light), dot(M1.xyz, light), dot(M2.xyz, light)); // The phosphors' own red, green and blue.
-    return Out(light * edge, v.Pos.xy);
+    light *= edge;
+    if (To == 1) return float4(ToPq(max(mul(P3To2020, light), 0) * White) + Tri(v.Pos.xy, Number % 64) / 1023, 1);
+    if (To == 2) return float4(mul(P3To709, light) * White / 80, 1);
+    return Out(light, v.Pos.xy);
 }

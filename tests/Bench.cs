@@ -19,8 +19,8 @@ internal sealed class Bench : IDisposable
 
     public Bench()
     {
-        // The software renderer is the fallback, for computers without a graphics card.
-        if (D3D11.D3D11CreateDevice(null, DriverType.Hardware, DeviceCreationFlags.BgraSupport, [FeatureLevel.Level_11_0], out Device!, out Context!).Failure)
+        // The software renderer is the fallback, for computers without a graphics card. VIBECAST_SOFTWARE=1 asks for it.
+        if (Environment.GetEnvironmentVariable("VIBECAST_SOFTWARE") == "1" || D3D11.D3D11CreateDevice(null, DriverType.Hardware, DeviceCreationFlags.BgraSupport, [FeatureLevel.Level_11_0], out Device!, out Context!).Failure)
             D3D11.D3D11CreateDevice(null, DriverType.Warp, DeviceCreationFlags.BgraSupport, [FeatureLevel.Level_11_0], out Device!, out Context!).CheckError();
     }
 

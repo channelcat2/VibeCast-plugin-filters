@@ -98,27 +98,3 @@ float4 Mono(V v) : SV_Target
     float3 tone = lerp(1, float3(1.08, 0.98, 0.78), P[0].w);
     return Out(pow(max(y, 0), G) * tone, v.Pos.xy);
 }
-
-float4 Evening(V v) : SV_Target
-{
-    START;
-    float3 l = Light(Read(uv), G);
-    float w = P[0].x;
-    l *= lerp(1, float3(1, 0.66, 0.28), w);
-    float y = Luma(l), low = P[0].z;
-    l *= (y < 1 ? pow(max(y, 1e-5), -low * 0.25) : 1) * P[0].y; // Dark scenes stay readable although everything is dimmer.
-    return Out(l, v.Pos.xy);
-}
-
-// Sharpens by how much room each place has, so that edges get no halo.
-float4 Crisp(V v) : SV_Target
-{
-    START;
-    float2 d = max(1 / DstRect.zw, 1 / SrcRect.zw);
-    float3 c = Even(Light(Read(uv), G)), a = Even(Light(Read(uv - float2(0, d.y)), G)), b = Even(Light(Read(uv + float2(0, d.y)), G)), e = Even(Light(Read(uv - float2(d.x, 0)), G)), f = Even(Light(Read(uv + float2(d.x, 0)), G));
-    float3 lo = min(c, min(min(a, b), min(e, f))), hi = max(c, max(max(a, b), max(e, f))), top = max(1, hi);
-    float3 w = -sqrt(saturate(min(lo, top - hi) / max(hi, 1e-4))) * lerp(0.0, 0.2, P[0].x);
-    float3 s = (c + (a + b + e + f) * w) / (1 + 4 * w);
-    float y = dot(s, 0.3333);
-    return Out(Back(lerp(y, s, 1 + P[0].y)), v.Pos.xy);
-}

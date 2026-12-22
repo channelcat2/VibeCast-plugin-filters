@@ -6,7 +6,7 @@ namespace VibeCast.Filters.Tests;
 
 public sealed class FilterTests(ITestOutputHelper output) : IDisposable
 {
-    private static readonly VideoFilter[] All = [new Crt(), .. Look1.All];
+    private static readonly VideoFilter[] All = FiltersPlugin.Every;
     private readonly Bench _bench = new();
     public void Dispose() => _bench.Dispose();
 
@@ -77,6 +77,43 @@ public sealed class FilterTests(ITestOutputHelper output) : IDisposable
         }
     }
 
+    /// <summary>In HDR a pixel between two others shines in one colour of the screen only, at full strength, and is black where no phosphor is.</summary>
+    [Fact]
+    public void PhosphorsArePureInHdr()
+    {
+        var light = _bench.Draw(new Crt(), Of("crt", "megatron", ("colours", 0)), Flat(256, 224, 255, 255, 255), 2880, 2160, 224, 256, FrameColour.Pq, 200, 4000).Light;
+        double[,] toP3 = { { 1.343578, -0.282180, -0.061399 }, { -0.065297, 1.075788, -0.010490 }, { 0.002822, -0.019598, 1.016777 } };
+        // The middle of a line, over one triad of four pixels.
+        var row = Enumerable.Range(1070, 20).MaxBy(y => light[(y * 2880 + 1200) * 3]);
+        for (var x = 0; x < 4; x++)
+        {
+            var i = (row * 2880 + 1200 + x) * 3;
+            var p3 = Enumerable.Range(0, 3).Select(r => toP3[r, 0] * light[i] + toP3[r, 1] * light[i + 1] + toP3[r, 2] * light[i + 2]).ToArray();
+            output.WriteLine(string.Join(" ", p3.Select(v => v.ToString("0.0"))));
+            for (var c = 0; c < 3; c++) if (c == x) Assert.InRange(p3[c], 800, 4000); else Assert.InRange(p3[c], -8, 8);
+        }
+    }
+
+    [Fact]
+    public void StripesFitThePixelsOfEveryScreen()
+    {
+        foreach (var (id, _, parts) in ScreenParts.All)
+            for (var pitch = 2; pitch <= 18; pitch++)
+            {
+                var (centres, width) = ScreenParts.Stripes(pitch, parts);
+                float[] at = [centres.X * pitch + parts.X, centres.Y * pitch + parts.Y, centres.Z * pitch + parts.Z];
+                output.WriteLine($"{id} {pitch}: width {width * pitch}, at {string.Join(" ", at.Select(a => a.ToString("0.00")))}");
+                foreach (var c in new[] { centres.X, centres.Y, centres.Z }) Assert.Equal(0, Math.Abs((c * pitch - width * pitch / 2) - MathF.Round(c * pitch - width * pitch / 2)), 3);
+                Array.Sort(at);
+                Assert.InRange(new[] { at[1] - at[0], at[2] - at[1], at[0] + pitch - at[2] }.Max(), 0, pitch / 3f + 0.76f);
+            }
+        // A triad of four pixels is the even one: a dark pixel, and the same way between all colours.
+        var four = ScreenParts.Stripes(4, ScreenParts.All[0].At).Centres * 4;
+        Assert.Equal(new(0.5f, 1.5f, 2.5f), four);
+        var oled = ScreenParts.Stripes(4, ScreenParts.All[1].At).Centres * 4;
+        Assert.Equal(new(0.5f, 2.5f, 1.5f), oled);
+    }
+
     [Theory]
     [InlineData(1920, 1080)] [InlineData(2560, 1440)] [InlineData(3840, 2160)] [InlineData(1366, 768)]
     public void ShowsNoMoire(int width, int height)
@@ -133,6 +170,36 @@ public sealed class FilterTests(ITestOutputHelper output) : IDisposable
             }
     }
 
+    /// <summary>The modern filters keep black black, never exceed the screen, and leave a white picture even and about as bright as it was.</summary>
+    [Fact]
+    public void ModernFiltersAreSafe()
+    {
+        const int w = 1280, h = 720;
+        // Half black and half white with a sharp edge between them, which shows halos, and a whole picture of one tone.
+        var edge = (w, h, Enumerable.Range(0, w * h).SelectMany(i => { var v = (byte)(i % w < w / 2 ? 70 : 170); return new[] { v, v, v, (byte)255 }; }).ToArray());
+        foreach (var f in Modern.All)
+            foreach (var p in f.Presets.Select(p => p.Id).DefaultIfEmpty(null))
+                foreach (var to in new[] { FrameColour.Sdr, FrameColour.Pq })
+                {
+                    var one = to == FrameColour.Pq ? 200f : 1;
+                    var name = $"{f.Id} {p} {to}";
+                    var black = _bench.Draw(f, Of(f.Id, p), Flat(w, h, 0, 0, 0), w, h, to: to, peak: 1000).Light;
+                    Assert.True(black.Max() < 0.004 * one, $"{name}: black is {black.Max()}");
+                    var white = _bench.Draw(f, Of(f.Id, p), Flat(w, h, 255, 255, 255), w, h, to: to, peak: 1000).Light;
+                    var middle = Mean(white, 1, w, 600, 680, 330, 390) / one;
+                    Assert.True(middle is > 0.65f and < 1.9f && white.Max() <= 1010, $"{name}: white is {middle}, at most {white.Max()}");
+                    var both = _bench.Draw(f, Of(f.Id, p), edge, w, h, to: to, peak: 1000).Light;
+                    // Away from the lens, which is meant to glow, no place beside the edge may differ much from one further off.
+                    if (f.Id == "lens") continue;
+                    foreach (var (near, far) in new[] { (w / 2 - 14, w / 2 - 250), (w / 2 + 14, w / 2 + 250) })
+                    {
+                        float a = Mean(both, 1, w, near - 6, near + 6, 340, 380), b = Mean(both, 1, w, far - 6, far + 6, 340, 380);
+                        output.WriteLine($"{name}: {a / one:0.000} beside the edge, {b / one:0.000} away");
+                        Assert.InRange(a / b, 0.93, 1.07);
+                    }
+                }
+    }
+
     [Fact]
     public void SettingsAndPresetsFitTogether()
     {
@@ -149,6 +216,8 @@ public sealed class FilterTests(ITestOutputHelper output) : IDisposable
     {
         var m = Crt.Matrix(2);
         Assert.True(m[2, 0] + m[2, 1] + m[2, 2] > 1.15 * (m[0, 0] + m[0, 1] + m[0, 2]));
+        var white = Crt.ToScreen(0, FrameColour.Pq, FrameColour.Pq);
+        for (var r = 0; r < 3; r++) Assert.Equal(1, white[r, 0] + white[r, 1] + white[r, 2], 3);
         var same = Crt.Matrix(0);
         for (var r = 0; r < 3; r++) for (var c = 0; c < 3; c++) Assert.Equal(r == c ? 1 : 0, same[r, c], 4);
     }
@@ -167,13 +236,27 @@ public sealed class FilterTests(ITestOutputHelper output) : IDisposable
         if (Bench.Shots is null) return;
         var picture = Picture(256, 224);
         var film = Environment.GetEnvironmentVariable("VIBECAST_FILM") is { } file ? Bench.Open(file) : Picture(1920, 1080);
-        foreach (var f in All)
+        foreach (var f in All.Where(f => Environment.GetEnvironmentVariable("VIBECAST_ONLY") is not { } only || only.Split(',').Contains(f.Id)))
             foreach (var p in f.Presets.Select(p => p.Id).DefaultIfEmpty(null))
             {
                 _bench.Draw(f, Of(f.Id, p), picture, 2880, 2160, 224, 256, shot: $"game-{f.Id}-{p}", times: 3);
                 _bench.Draw(f, Of(f.Id, p), film, 3840, 2160, shot: $"film-{f.Id}-{p}", times: 3);
             }
         _bench.Draw(new Crt(), Of("crt", "tv"), picture, 2880, 2160, 224, 256, FrameColour.Pq, shot: "game-hdr", times: 3);
+    }
+
+    /// <summary>Raw light for comparing with other filters: VIBECAST_RAW is a folder.</summary>
+    [Fact]
+    public void KeepsLightToCompare()
+    {
+        if (Environment.GetEnvironmentVariable("VIBECAST_RAW") is not { } folder) return;
+        foreach (var (name, picture) in new[] { ("picture", Picture(256, 224)), ("white", Flat(256, 224, 255, 255, 255)) })
+            foreach (var preset in new[] { "studio", "megatron", "trinitron", "tv" })
+                foreach (var to in new[] { FrameColour.Sdr, FrameColour.Pq })
+                {
+                    var light = _bench.Draw(new Crt(), Of("crt", preset), picture, 2880, 2160, 224, 256, to, 200, 1000).Light;
+                    File.WriteAllBytes(Path.Combine(folder, $"{name}-{preset}-{to}.raw"), System.Runtime.InteropServices.MemoryMarshal.AsBytes<float>(light).ToArray());
+                }
     }
 
     /// <summary>A pixel of a game keeps its own colour up to its edge, and edges are one pixel of the screen at most. Also at sizes that don't divide evenly.</summary>

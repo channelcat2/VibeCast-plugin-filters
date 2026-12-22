@@ -10,7 +10,7 @@ public sealed class Crt : VideoFilter
     public override string Name => "Picture tube";
     public override string Help => "Every line of the beam and every phosphor behind the mask, worked out for the exact pixels of this screen. In HDR they shine as brightly as on a real tube.";
 
-    internal static readonly string[] Masks = ["None", "Aperture grille", "Slot mask", "Shadow mask"], Signals = ["RGB", "S-Video", "Composite", "Antenna"], Colours = ["As they are", "American tube", "Japanese tube"];
+    internal static readonly string[] Masks = ["None", "Aperture grille", "Slot mask", "Shadow mask"], Signals = ["RGB", "S-Video", "Composite", "Antenna"], Colours = ["As they are", "American tube", "Japanese tube", "European tube"];
     internal static readonly int[] LineCounts = [0, 240, 360, 480, 576, 720];
 
     public override IReadOnlyList<FilterSetting> Settings { get; } =
@@ -28,9 +28,9 @@ public sealed class Crt : VideoFilter
         new("shade", "Darker corners", "A tube is a little darker where the beam travels further.", 0.3, 0, 1, 0.05),
         new("align", "Colour misalignment", "Red and blue miss green a little, as on a tube that was moved around a lot.", 0, 0, 1, 0.05),
         new("after", "Afterglow", "How long phosphors go on shining.", 0, 0, 0.9, 0.05),
-        new("colours", "Phosphor colours", "The red, green and blue of old tubes are not those of today.", 0, 0, 2, 1) { Names = Colours },
+        new("colours", "Phosphor colours", "The red, green and blue of old tubes are not those of today.", 0, 0, 3, 1) { Names = Colours },
         new("gamma", "Contrast", "2.2 keeps dark parts as they are. A real tube is near 2.4.", 2.3, 1.8, 2.8, 0.05) { Format = "0.00" },
-        new("bright", "Brightness", "On an HDR screen, 100% keeps all of the phosphors' structure. On others, less light leaves more of it in white areas.", 0.85, 0.4, 1.5, 0.05),
+        new("bright", "Brightness", "On an HDR screen, 100% keeps all of the phosphors' structure. On others, less light leaves more of it in white areas.", 0.85, 0.4, 2, 0.05),
     ];
 
     private static FilterPreset Preset(string id, string name, string help, params (string Id, double Value)[] values) => new(id, name, help, values.ToDictionary(v => v.Id, v => v.Value));
@@ -39,6 +39,7 @@ public sealed class Crt : VideoFilter
         Preset("tv", "Living room television", "A good television of the nineties."),
         Preset("trinitron", "Trinitron", "Fine unbroken stripes on almost flat glass.", ("mask", 1), ("size", 0.8), ("lines", 0.7), ("sharp", 0.75), ("bend", 0.1), ("shade", 0.15), ("glow", 0.25)),
         Preset("studio", "Studio monitor", "The sharp lines of a broadcast monitor, straight from the console's RGB output.", ("mask", 1), ("size", 0.6), ("lines", 0.9), ("signal", 0), ("sharp", 0.95), ("bend", 0), ("shade", 0), ("glow", 0.15), ("strength", 0.8)),
+        Preset("megatron", "Megatron monitor", "Phosphors at full strength with nothing lit between them, and no glow. Made for bright HDR screens, after the Sony Megatron shader of RetroArch.", ("mask", 1), ("size", 0.6), ("strength", 1), ("lines", 0.95), ("signal", 0), ("sharp", 0.8), ("glow", 0), ("bend", 0), ("shade", 0), ("colours", 1), ("bright", 1)),
         Preset("arcade", "Arcade cabinet", "Coarse, bright and glowing.", ("mask", 2), ("size", 1.5), ("lines", 0.75), ("signal", 0), ("sharp", 0.6), ("glow", 0.55), ("bend", 0.45)),
         Preset("computer", "Computer monitor", "Dots, and lines so close that they touch.", ("mask", 3), ("size", 0.7), ("lines", 0.3), ("signal", 0), ("sharp", 0.9), ("count", 5), ("bend", 0.3), ("glow", 0.2)),
         Preset("old", "Old portable", "A small worn tube on an antenna.", ("mask", 2), ("size", 1.6), ("lines", 0.45), ("signal", 3), ("sharp", 0.2), ("glow", 0.7), ("bend", 0.9), ("shade", 0.7), ("align", 0.5), ("after", 0.35), ("colours", 1)),
@@ -54,12 +55,26 @@ public sealed class Crt : VideoFilter
         {
             1 => Primaries((0.630, 0.340), (0.310, 0.595), (0.155, 0.070), (0.3127, 0.3290)), // SMPTE C.
             2 => Primaries((0.625, 0.340), (0.280, 0.595), (0.155, 0.070), (0.2831, 0.2971)), // P22 phosphors, set to the bluish 9300 K of Japanese sets.
+            3 => Primaries((0.640, 0.330), (0.290, 0.600), (0.150, 0.060), (0.3127, 0.3290)), // EBU.
             _ => today,
         };
         var m = Times(Inverse(today), tube);
         var top = Enumerable.Range(0, 3).Max(r => m[r, 0] + m[r, 1] + m[r, 2]); // White stays within the screen.
         var f = new float[3, 3];
         for (var r = 0; r < 3; r++) for (var c = 0; c < 3; c++) f[r, c] = (float)(m[r, c] / top);
+        return f;
+    }
+
+    /// <summary>From the signal to the red, green and blue of the screen itself: BT.709 for an ordinary one, P3 for one with HDR.</summary>
+    internal static float[,] ToScreen(int colours, FrameColour from, FrameColour to)
+    {
+        double[,] today = Primaries((0.64, 0.33), (0.30, 0.60), (0.15, 0.06), (0.3127, 0.3290)), film = Primaries((0.708, 0.292), (0.170, 0.797), (0.131, 0.046), (0.3127, 0.3290)), p3 = Primaries((0.680, 0.320), (0.265, 0.690), (0.150, 0.060), (0.3127, 0.3290));
+        var m = new double[3, 3];
+        var tube = Matrix(from == FrameColour.Pq ? 0 : colours); // An HDR film has more colours than any tube, and keeps them.
+        for (var r = 0; r < 3; r++) for (var c = 0; c < 3; c++) m[r, c] = tube[r, c];
+        if (to != FrameColour.Sdr) m = Times(Times(Inverse(p3), from == FrameColour.Pq ? film : today), m);
+        var f = new float[3, 3];
+        for (var r = 0; r < 3; r++) for (var c = 0; c < 3; c++) f[r, c] = (float)m[r, c];
         return f;
     }
 
@@ -96,7 +111,7 @@ public sealed class Crt : VideoFilter
     {
         private Layer? _signal, _before, _sweep, _small, _glow, _wide;
         private long _last = -1;
-        private int _colours = -1;
+        private (int, FrameColour, FrameColour)? _kind;
         private float[,] _matrix = Matrix(0);
 
         protected override void Draw(ID3D11DeviceContext context, ID3D11ShaderResourceView source, ID3D11RenderTargetView target, in FilterFrame f, IReadOnlyDictionary<string, double> v)
@@ -115,8 +130,9 @@ public sealed class Crt : VideoFilter
             else if (columns <= 0) columns = (int)f.SourceW;
             C.Grid = new(columns, lines);
 
-            // One phosphor triad in pixels. A whole number when nothing bends it, so that all are drawn alike.
-            var pitch = Math.Max(V("mask") == 3 ? 4.5f : 3, f.H / 360 * V("size")); // Dots need more pixels than stripes to be round.
+            // One phosphor triad in pixels. A whole number when nothing bends it, so that all are drawn alike. Two are enough for a very fine tube: red and blue share one.
+            var wanted = f.H / 360 * V("size");
+            var pitch = V("mask") == 3 ? Math.Max(4.5f, wanted) : wanted < 2 ? 2 : Math.Max(3, wanted); // Dots need more pixels than stripes to be round.
             if (V("mask") == 3)
             {
                 // Rows of dots that lie almost as far apart as the lines would beat with them, in wide dark bands.
@@ -129,19 +145,42 @@ public sealed class Crt : VideoFilter
             // Slots stand in every other column half a slot lower, so that there are two rows in the height of one, which must not beat with the lines either.
             var slot = pitch * 1.3f;
             if (slot / 2 * lines / f.H is > 0.7f and < 1.45f) slot = 1.4f * f.H / lines >= pitch ? 1.4f * f.H / lines : 2.9f * f.H / lines;
-            C.P[5].Y = slot;
+            if (V("mask") == 3)
+            {
+                // Rows of whole pixels, or a soft band would come back wherever a row falls between two.
+                slot = straight ? MathF.Round(pitch * 0.866f) : pitch * 0.866f;
+                if (straight) pitch = MathF.Round(pitch * 2) / 2;
+            }
+            // Stripes and slots start and end with a pixel, or a dark gap would be spread over two half lit ones.
+            var parts = ScreenParts.Now;
+            float shortest = 0.82f, top = 0;
+            Vector3 centres = new Vector3(1, 3, 5) / 6 - parts / pitch;
+            var narrowest = 0.25f;
+            if (straight && V("mask") != 3)
+            {
+                (centres, narrowest) = ScreenParts.Stripes((int)pitch, parts);
+                slot = 2 * MathF.Round(Math.Max(slot, 4) / 2);
+                var gap = Math.Max(1, MathF.Round(slot * 0.14f));
+                (shortest, top) = ((slot - gap) / slot, (slot - gap) / 2 / slot);
+            }
+            C.P[5] = new(0, slot, V("align") * 0.22f, top);
+            C.P[6] = new(centres, narrowest);
+            C.P[7] = new(V("mask") == 3 && pitch < 6 ? Vector3.Zero : parts, shortest); // The smallest dots would come out uneven: they are hardly larger than a pixel.
             var signal = (int)V("signal");
             var wide = columns / 320f; // What a cable blurs is a part of the picture, not a number of columns.
             var focus = V("sharp");
             var thin = V("lines");
-            C.P[0] = new(0.42f - 0.27f * thin, 0.52f - 0.14f * thin, 0.62f - 0.34f * focus, signal switch { 0 => 0, 1 => 0.9f * wide, 2 => 2.1f * wide, _ => 3.4f * wide });
+            // The lines of a fine monitor stay apart in white too. That needs a screen that can go well above white, or it would only be darker.
+            var apart = Math.Clamp((thin - 0.7f) / 0.3f, 0, 1) * Math.Clamp((C.Room - 1) / 3, 0, 1);
+            C.P[0] = new(0.42f - 0.27f * thin, 0.52f - 0.14f * thin - 0.14f * apart, 0.62f - 0.34f * focus, signal switch { 0 => 0, 1 => 0.9f * wide, 2 => 2.1f * wide, _ => 3.4f * wide });
             C.P[1] = new(V("mask"), pitch, V("strength"), V("bright"));
             var bend = V("bend");
             C.P[2] = new(0.045f * bend, 0.075f * bend, f.H * (0.004f + 0.05f * bend), 0.16f * V("glow"));
             C.P[3] = new(V("align") * wide * 1.1f, V("shade"), V("after"), V("gamma"));
             C.P[4] = new(aspect, signal switch { 0 or 1 => 0, 2 => 0.45f * wide, _ => 0.8f * wide }, 0.10f * V("glow"), straight ? 1 : 0);
-            if (_colours != (int)V("colours")) _matrix = Matrix(_colours = (int)V("colours"));
-            if (f.From != FrameColour.Pq) (C.M0, C.M1, C.M2) = (Row(0), Row(1), Row(2)); // An HDR film has more colours than any tube, and keeps them.
+            var kind = ((int)V("colours"), f.From, f.To);
+            if (_kind != kind) (_kind, _matrix) = (kind, ToScreen(kind.Item1, f.From, f.To));
+            (C.M0, C.M1, C.M2) = (Row(0), Row(1), Row(2));
 
             var keep = V("after") > 0;
             if (keep && _signal is not null) (_signal, _before) = (_before, _signal);

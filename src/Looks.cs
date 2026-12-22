@@ -27,7 +27,7 @@ public sealed class Look1 : VideoFilter
     private static (int, int) Blocks(FilterFrame f, IReadOnlyDictionary<string, double> v) =>
         f.Lines > 0 ? (f.Columns, f.Lines) : ((int)MathF.Round((float)v["rows"] * f.W / f.H), (int)v["rows"]);
     /// <summary>The same, but a game that draws finer than the console did keeps all of it, as far as the screen has pixels.</summary>
-    private static (int, int) Points(FilterFrame f, IReadOnlyDictionary<string, double> v)
+    internal static (int, int) Points(FilterFrame f, IReadOnlyDictionary<string, double> v)
     {
         if (f.Lines <= 0) return Blocks(f, v);
         int Fine(float source, float room) { var by = 1; while (source / by > room) by++; return (int)(source / by); }
@@ -67,11 +67,6 @@ public sealed class Look1 : VideoFilter
         [
             Preset("classic", "Classic", "Clean silver greys."), Preset("noir", "Noir", "Dark skies and hard light.", ("film", 1), ("contrast", 0.85), ("grain", 0.4)), Preset("silent", "Silent film", "Early film in brown.", ("film", 2), ("contrast", 0.5), ("grain", 0.8), ("tone", 0.7)),
         ]),
-        new Look1("evening", "Evening", "Warmer and dimmer, with dark scenes still readable. For late hours.", "Evening", false,
-        [
-            Part("warm", "Warmth", "Takes away blue.", 0.4), new("bright", "Brightness", "How bright the whole picture is.", 0.75, 0.2, 1, 0.05), Part("lift", "Lighter dark parts", "Keeps dark scenes readable.", 0.3),
-        ]),
-        new Look1("crisp", "Crisp", "Brings out detail without halos, for soft pictures and old recordings.", "Crisp", false, [Part("sharp", "Sharpness", "How much detail is brought out.", 0.6), Part("colour", "Colour", "Stronger colours.", 0.1)]),
     ];
 
     private sealed class LookPass(nint device, Look1 look) : Pass(device)

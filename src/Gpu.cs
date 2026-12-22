@@ -26,16 +26,17 @@ internal struct Constants
 internal struct Parameters { private Vector4 _first; }
 
 /// <summary>A texture that one step draws and the next one reads.</summary>
-internal sealed class Layer(ID3D11Device device, int width, int height) : IDisposable
+internal sealed class Layer(ID3D11Device device, int width, int height, Format format = Format.R16G16B16A16_Float) : IDisposable
 {
     public int Width => width;
     public int Height => height;
-    public readonly ID3D11Texture2D Texture = Make(device, width, height);
+    public Format Format => format;
+    public readonly ID3D11Texture2D Texture = Make(device, width, height, format);
     public ID3D11RenderTargetView Target => field ??= device.CreateRenderTargetView(Texture);
     public ID3D11ShaderResourceView View => field ??= device.CreateShaderResourceView(Texture);
 
-    private static ID3D11Texture2D Make(ID3D11Device device, int width, int height) =>
-        device.CreateTexture2D(new Texture2DDescription(Format.R16G16B16A16_Float, (uint)width, (uint)height, 1, 1, BindFlags.RenderTarget | BindFlags.ShaderResource));
+    private static ID3D11Texture2D Make(ID3D11Device device, int width, int height, Format format) =>
+        device.CreateTexture2D(new Texture2DDescription(format, (uint)width, (uint)height, 1, 1, BindFlags.RenderTarget | BindFlags.ShaderResource));
 
     public void Dispose()
     {
@@ -143,11 +144,11 @@ internal abstract class Pass : IFilterPass
     }
 
     /// <summary>A layer of this size, made again when the size changed.</summary>
-    protected Layer Fit(ref Layer? layer, int width, int height)
+    protected Layer Fit(ref Layer? layer, int width, int height, Format format = Format.R16G16B16A16_Float)
     {
-        if (layer is not null && layer.Width == width && layer.Height == height) return layer;
+        if (layer is not null && layer.Width == width && layer.Height == height && layer.Format == format) return layer;
         layer?.Dispose();
-        return layer = new(Device, width, height);
+        return layer = new(Device, width, height, format);
     }
 
     public virtual void Dispose()

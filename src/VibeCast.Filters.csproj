@@ -13,7 +13,8 @@
     <Content Include="..\plugin.json" Link="plugin.json" CopyToOutputDirectory="PreserveNewest" />
     <Shader Include="Whole" File="common.hlsli" Kind="vs_5_0" />
     <Shader Include="Signal;Sweep;GlowAcross;GlowDown;Tube" File="crt.hlsl" Kind="ps_5_0" />
-    <Shader Include="Plain;Sharp;Lcd;Tape;Film;Mono;Evening;Crisp" File="looks.hlsl" Kind="ps_5_0" />
+    <Shader Include="Plain;Sharp;Lcd;Tape;Film;Mono" File="looks.hlsl" Kind="ps_5_0" />
+    <Shader Include="Small;SpreadAcross;SpreadDown;Lines;Detail;Shine;Grade;Lamps;Lens;Cells;Redraw;Paste" File="modern.hlsl" Kind="ps_5_0" />
     <EmbeddedResource Include="@(Shader->'shaders\compiled\%(Identity).cso')" LogicalName="%(Filename)" />
   </ItemGroup>
   <!-- The compiled shaders are in the repository, so that building needs no Windows SDK. With one, those that changed are compiled again. -->
