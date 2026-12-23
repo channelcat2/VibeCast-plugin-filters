@@ -12,9 +12,9 @@ public sealed class FiltersPlugin : IPlugin
         host.AddFilters(Every);
         host.AddSettings(() =>
         [
-            new Option("Video filters", FilterMenu.Icon, "Colours in a pixel of your screen", () => "The picture tube puts each phosphor where your screen has that colour. "
+            new Option("Video filters", FilterMenu.Icon, "Subpixel layout", () => "The order of the colours in each pixel of your screen, used by the Picture tube filter. "
                 + "Red, green, blue is right for most screens, QD-OLED ones too. LG's OLED televisions, and others with a panel from LG, are red, white, blue, green. A few monitors are blue, green, red. "
-                + "With the right one, white lines have no coloured edges.")
+                + "With the correct layout, white lines have no coloured edges.")
             {
                 Value = () => ScreenParts.All[ScreenParts.Chosen].Name, Choices = () => [.. ScreenParts.All.Select(a => a.Name)],
                 At = () => ScreenParts.Chosen, Pick = ScreenParts.Choose,

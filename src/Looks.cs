@@ -33,39 +33,39 @@ public sealed class Look1 : VideoFilter
         int Fine(float source, float room) { var by = 1; while (source / by > room) by++; return (int)(source / by); }
         return (Fine(f.SourceW, f.W), Fine(f.SourceH, f.H));
     }
-    private static readonly FilterSetting Rows = new("rows", "Lines for films", "How many lines of pixels a film is cut into. Games bring their own.", 240, 120, 480, 20) { Format = "0" };
+    private static readonly FilterSetting Rows = new("rows", "Resolution for films", "The number of pixel rows used for films. Games use their own resolution.", 240, 120, 480, 20) { Format = "0" };
 
     public static IReadOnlyList<VideoFilter> All { get; } =
     [
-        new Look1("sharp", "Sharp pixels", "Every pixel of a game as an even square with clean edges.", "Sharp", false, [Part("soft", "Softness", "How gently one pixel passes into the next.", 0), Rows], null, Points),
-        new Look1("handheld", "Handheld screen", "The small screen of a handheld, with the red, green and blue of every pixel.", "Lcd", false,
+        new Look1("sharp", "Sharp pixels", "Shows game pixels as sharp, even squares.", "Sharp", false, [Part("soft", "Softness", "Softens the edges between pixels.", 0), Rows], null, Points),
+        new Look1("handheld", "Handheld screen", "Simulates the LCD screen of a handheld console.", "Lcd", false,
         [
-            Part("cells", "Colour stripes", "How clearly the three parts of a pixel show.", 0.6), Part("gaps", "Gaps between lines", "The dark line between two rows.", 0.8),
-            new("bright", "Brightness", "Less light leaves more of the structure in white areas.", 0.9, 0.4, 1.5, 0.05), Rows,
+            Part("cells", "Subpixel strength", "How visible the red, green and blue subpixels are.", 0.6), Part("gaps", "Pixel grid", "How dark the lines between pixel rows are.", 0.8),
+            new("bright", "Brightness", "Lower values keep the pixel structure visible in white areas.", 0.9, 0.4, 1.5, 0.05), Rows,
         ], null, Blocks),
-        new Look1("vhs", "Video tape", "A tape that was played many times: soft, noisy, with colours that run and lines that tremble.", "Tape", true,
+        new Look1("vhs", "Video tape", "Simulates a worn VHS tape, with noise, colour bleed and jitter.", "Tape", true,
         [
-            Part("wear", "Wear", "Noise, trembling and lost lines.", 0.35), Part("soft", "Softness", "How much detail the tape lost.", 0.5), Part("bleed", "Running colours", "How far colours spread to the side.", 0.5),
-            Part("head", "Torn lower edge", "Where the video heads take turns, at the bottom of the picture.", 0.6),
+            Part("wear", "Wear", "Noise, jitter and dropouts.", 0.35), Part("soft", "Softness", "How blurry the picture is.", 0.5), Part("bleed", "Colour bleed", "How far colours spread sideways.", 0.5),
+            Part("head", "Head-switching noise", "Distortion at the bottom edge of the picture.", 0.6),
         ],
         [
-            Preset("rented", "From the rental shop", "A tape with some evenings behind it."), Preset("new", "New tape", "A good recording.", ("wear", 0.1), ("soft", 0.35), ("bleed", 0.35), ("head", 0.3)),
-            Preset("worn", "Worn out", "Recorded over again and again.", ("wear", 0.9), ("soft", 0.8), ("bleed", 0.8), ("head", 1)),
+            Preset("rented", "Rental tape", "A tape that has been played many times."), Preset("new", "New tape", "A clean recording.", ("wear", 0.1), ("soft", 0.35), ("bleed", 0.35), ("head", 0.3)),
+            Preset("worn", "Worn out", "A heavily used tape.", ("wear", 0.9), ("soft", 0.8), ("bleed", 0.8), ("head", 1)),
         ]),
-        new Look1("grain", "Film grain", "The living grain of film. Makes pictures that were cleaned too much look natural again.", "Film", true,
+        new Look1("grain", "Film grain", "Adds natural film grain, especially useful for films with heavy noise reduction.", "Film", true,
         [
-            Part("much", "Strength", "How strong the grain is.", 0.4), new("size", "Size", "Smaller for 35 mm, larger for 16 mm.", 1, 0.6, 3, 0.1), Part("colour", "Colour", "Grain in colour, or only light and dark.", 0.3),
+            Part("much", "Strength", "The amount of grain.", 0.4), new("size", "Size", "The size of the grain. Smaller for 35 mm, larger for 16 mm.", 1, 0.6, 3, 0.1), Part("colour", "Colour", "The amount of colour in the grain.", 0.3),
         ],
         [
-            Preset("35", "35 mm", "Fine, for most films."), Preset("16", "16 mm", "Coarser, for documentaries and old series.", ("much", 0.65), ("size", 1.8)), Preset("8", "Super 8", "Home films.", ("much", 1), ("size", 2.8), ("colour", 0.6)),
+            Preset("35", "35 mm", "Fine grain, for most films."), Preset("16", "16 mm", "Coarser grain, for documentaries and older series.", ("much", 0.65), ("size", 1.8)), Preset("8", "Super 8", "Very coarse grain, as in home movies.", ("much", 1), ("size", 2.8), ("colour", 0.6)),
         ]),
-        new Look1("mono", "Black and white", "Any film as if it had been made in black and white.", "Mono", true,
+        new Look1("mono", "Black and white", "Converts any film to black and white.", "Mono", true,
         [
-            new("film", "Film stock", "Which colours turn light, and which turn dark.", 0, 0, 2, 1) { Names = ["Today's", "Red filter", "Early film"] },
-            Part("contrast", "Contrast", "Deeper dark parts and brighter light ones.", 0.35), Part("grain", "Grain", "How strong the grain is.", 0.25), Part("tone", "Sepia", "A warm brown tone.", 0),
+            new("film", "Film stock", "How colours are converted to grey.", 0, 0, 2, 1) { Names = ["Modern", "Red filter", "Early film"] },
+            Part("contrast", "Contrast", "Deeper shadows and brighter highlights.", 0.35), Part("grain", "Grain", "The amount of grain.", 0.25), Part("tone", "Sepia", "Adds a warm brown tint.", 0),
         ],
         [
-            Preset("classic", "Classic", "Clean silver greys."), Preset("noir", "Noir", "Dark skies and hard light.", ("film", 1), ("contrast", 0.85), ("grain", 0.4)), Preset("silent", "Silent film", "Early film in brown.", ("film", 2), ("contrast", 0.5), ("grain", 0.8), ("tone", 0.7)),
+            Preset("classic", "Classic", "Neutral greys."), Preset("noir", "Noir", "Dark skies and high contrast.", ("film", 1), ("contrast", 0.85), ("grain", 0.4)), Preset("silent", "Silent film", "Early film with a sepia tint.", ("film", 2), ("contrast", 0.5), ("grain", 0.8), ("tone", 0.7)),
         ]),
     ];
 

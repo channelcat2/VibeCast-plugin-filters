@@ -13,7 +13,7 @@ A plugin for [VibeCast](https://github.com/channelcat2/VibeCast) that changes ho
 | Ultra detail | Fine detail and texture without halos. Smooths away noise and blocky compression |
 | Cinema colour | The colours of a modern film: golden hour, blockbuster, moonlight, silver or neon |
 | Cinema lens | Light that blooms, blue streaks from lamps, and darker corners, as from a film camera |
-| Redrawn pixels | The pixels of a game drawn anew as smooth shapes with clean edges |
+| Smooth pixels | Smooths game pixels into clean shapes |
 | Sharp pixels | Every pixel of a game as an even square with clean edges |
 | Handheld screen | The small screen of a handheld, with its three colours in every pixel |
 | Video tape | Soft, noisy colours that run, and lines that tremble |
@@ -23,9 +23,9 @@ A plugin for [VibeCast](https://github.com/channelcat2/VibeCast) that changes ho
 ## Good to know
 
 - The picture tube looks best on a 4K screen, where each phosphor gets pixels of its own. In HDR the phosphors can be as bright as on a real tube, so the picture is not darker for having them.
-- **Vivid television** is a brighter living room television. Its phosphors swell the brighter they are, also in HDR. **Colour strength** and **Phosphors grow with light** do the same for any other preset.
+- **Vivid television** is a brighter living room television. Its phosphors swell the brighter they are, also in HDR. **Saturation** and **Phosphor bloom** do the same for any other preset.
 - **Megatron monitor** is for bright HDR screens: phosphors at full strength and nothing lit between them. On a screen without HDR it is darker, so that white does not fill the gaps.
-- An LG OLED television has its colours in another order than most screens. Choose it under **Settings > Plugins > Video filters**, and the phosphors fall on the right ones.
+- An LG OLED television has its colours in another order than most screens. Choose it under **Settings > Plugins > Video filters > Subpixel layout**, and the phosphors fall on the right ones.
 - It takes about 0.5 ms for a 4K picture on an RTX 4090.
 - It works for films from Plex and for games. The streaming services can't be filtered, because their players draw the picture themselves.
 - Without a filter, nothing touches the picture. HDR and Dolby playback are then exactly as before.
@@ -47,4 +47,4 @@ The shaders in `src/shaders` are compiled into `src/shaders/compiled` when the W
 
 GNU General Public License, version 2 or any later version. See [LICENSE](LICENSE). Includes Vortice.Windows (MIT).
 
-Ideas, but no code, come from three others: the order of the phosphors for each kind of screen from the [Sony Megatron Colour Video Monitor](https://forums.libretro.com/t/sony-megatron-colour-video-monitor/36109) by MajorPainInTheCactus, the rules for redrawn pixels from xBR by Hyllian, and the way to avoid halos from Guided Image Filtering by He, Sun and Tang.
+Ideas, but no code, come from three others: the order of the phosphors for each kind of screen from the [Sony Megatron Colour Video Monitor](https://forums.libretro.com/t/sony-megatron-colour-video-monitor/36109) by MajorPainInTheCactus, the rules for smooth pixels from xBR by Hyllian, and the way to avoid halos from Guided Image Filtering by He, Sun and Tang.

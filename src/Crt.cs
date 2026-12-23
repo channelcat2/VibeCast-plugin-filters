@@ -8,45 +8,45 @@ public sealed class Crt : VideoFilter
 {
     public override string Id => "crt";
     public override string Name => "Picture tube";
-    public override string Help => "Every line of the beam and every phosphor behind the mask, worked out for the exact pixels of this screen. In HDR they shine as brightly as on a real tube.";
+    public override string Help => "Simulates a CRT television with scanlines, phosphors and glow. Looks best in 4K and HDR.";
 
-    internal static readonly string[] Masks = ["None", "Aperture grille", "Slot mask", "Shadow mask"], Signals = ["RGB", "S-Video", "Composite", "Antenna"], Colours = ["As they are", "American tube", "Japanese tube", "European tube"];
+    internal static readonly string[] Masks = ["None", "Aperture grille", "Slot mask", "Shadow mask"], Signals = ["RGB", "S-Video", "Composite", "Antenna"], Colours = ["Original", "NTSC (US)", "NTSC (Japan)", "PAL"];
     internal static readonly int[] LineCounts = [0, 240, 360, 480, 576, 720];
 
     public override IReadOnlyList<FilterSetting> Settings { get; } =
     [
-        new("mask", "Phosphors", "How the colours are arranged behind the glass. Stripes for Trinitron tubes, slots for most televisions, dots for monitors.", 2, 0, 3, 1) { Names = Masks },
-        new("size", "Phosphor size", "100% is a large television. Smaller is a finer tube, if the screen has the pixels for it.", 1, 0.5, 3, 0.1),
-        new("strength", "Phosphor strength", "How dark it is between the phosphors.", 0.9, 0, 1, 0.05),
-        new("bloom", "Phosphors grow with light", "How much more room each phosphor takes the brighter it is. At 0% they only grow when the screen can't show their light otherwise, which in HDR is almost never.", 0, 0, 1, 0.05),
-        new("apart", "Keep phosphors apart in white", "White gets no brighter than the screen can show with dark left between the phosphors. The less bright the screen, the darker the picture, most of all without HDR.", 0, 0, 1, 1) { Names = ["No", "Yes"] },
-        new("lines", "Gaps between lines", "How thin the beam is, and so how dark it gets between two lines.", 0.6, 0, 1, 0.05),
-        new("count", "Lines for films", "How many lines the tube has when the picture brings none of its own, as games do.", 3, 0, 5, 1) { Names = ["As many as fit", "240", "360", "480", "576", "720"] },
-        new("signal", "Cable", "How the picture reaches the tube. Many games were drawn for a composite cable, which mixes neighbouring pixels.", 1, 0, 3, 1) { Names = Signals },
-        new("sharp", "Focus", "How small the spot of the beam is from left to right.", 0.6, 0, 1, 0.05),
-        new("glow", "Glow", "Light that scatters in the glass around bright things.", 0.35, 0, 1, 0.05),
-        new("bend", "Curved glass", "0% is a flat tube.", 0.35, 0, 1, 0.05),
-        new("warp", "Phosphors bend with the glass", "As on a real tube. The bent rows don't fit the pixels of this screen, which shows as curved lines in bright scenes, most of all near the corners.", 0, 0, 1, 1) { Names = ["No", "Yes"] },
-        new("shade", "Darker corners", "A tube is a little darker where the beam travels further.", 0.3, 0, 1, 0.05),
-        new("align", "Colour misalignment", "Red and blue miss green a little, as on a tube that was moved around a lot.", 0, 0, 1, 0.05),
-        new("after", "Afterglow", "How long phosphors go on shining.", 0, 0, 0.9, 0.05),
-        new("colours", "Phosphor colours", "The red, green and blue of old tubes are not those of today.", 0, 0, 3, 1) { Names = Colours },
-        new("vivid", "Colour strength", "100% keeps the colours as the picture has them. White and grey stay as they are at any strength.", 1, 0.5, 1.6, 0.05),
-        new("gamma", "Contrast", "2.2 keeps dark parts as they are. A real tube is near 2.4.", 2.3, 1.8, 2.8, 0.05) { Format = "0.00" },
-        new("bright", "Brightness", "On an HDR screen, 100% keeps all of the phosphors' structure. On others, less light leaves more of it in white areas.", 0.85, 0.4, 2, 0.05),
+        new("mask", "Mask type", "The phosphor pattern. Aperture grille for Trinitron, slot mask for most televisions, shadow mask for monitors.", 2, 0, 3, 1) { Names = Masks },
+        new("size", "Phosphor size", "Lower values look like a finer CRT, but need a high-resolution screen.", 1, 0.5, 3, 0.1),
+        new("strength", "Mask strength", "How dark the gaps between phosphors are.", 0.9, 0, 1, 0.05),
+        new("bloom", "Phosphor bloom", "How much phosphors expand in bright areas. At 0% they only expand when the screen can't get bright enough.", 0, 0, 1, 0.05),
+        new("apart", "Preserve mask in white areas", "Limits brightness so the phosphor pattern stays visible in white areas. Darkens the picture, especially without HDR.", 0, 0, 1, 1) { Names = ["Off", "On"] },
+        new("lines", "Scanline strength", "How dark the gaps between scanlines are.", 0.6, 0, 1, 0.05),
+        new("count", "Scanlines for films", "The number of scanlines for films. Games use their own resolution.", 3, 0, 5, 1) { Names = ["Auto", "240", "360", "480", "576", "720"] },
+        new("signal", "Signal type", "The simulated video connection. Many games were designed for composite video, which blends neighbouring pixels.", 1, 0, 3, 1) { Names = Signals },
+        new("sharp", "Sharpness", "The horizontal sharpness of the picture.", 0.6, 0, 1, 0.05),
+        new("glow", "Glow", "Soft glow around bright areas.", 0.35, 0, 1, 0.05),
+        new("bend", "Screen curvature", "0% is a flat screen.", 0.35, 0, 1, 0.05),
+        new("warp", "Curve the mask", "Curves the phosphor pattern with the screen, as on a real CRT. Can cause visible curved lines in bright scenes.", 0, 0, 1, 1) { Names = ["Off", "On"] },
+        new("shade", "Vignette", "Darkens the corners of the picture.", 0.3, 0, 1, 0.05),
+        new("align", "Colour misalignment", "Shifts red and blue slightly, as on a misaligned CRT.", 0, 0, 1, 0.05),
+        new("after", "Afterglow", "How long bright areas fade out.", 0, 0, 0.9, 0.05),
+        new("colours", "Colour standard", "Simulates the colours of older television standards.", 0, 0, 3, 1) { Names = Colours },
+        new("vivid", "Saturation", "100% keeps the original colours.", 1, 0.5, 1.6, 0.05),
+        new("gamma", "Contrast", "2.2 keeps the original contrast. A real CRT is close to 2.4.", 2.3, 1.8, 2.8, 0.05) { Format = "0.00" },
+        new("bright", "Brightness", "Lower values keep the phosphor pattern visible in white areas on screens without HDR.", 0.85, 0.4, 2, 0.05),
     ];
 
     private static FilterPreset Preset(string id, string name, string help, params (string Id, double Value)[] values) => new(id, name, help, values.ToDictionary(v => v.Id, v => v.Value));
     public override IReadOnlyList<FilterPreset> Presets { get; } =
     [
-        Preset("tv", "Living room television", "A good television of the nineties."),
-        Preset("vivid", "Vivid television", "The living room television, brighter, and with phosphors that swell with their light.", ("bright", 1), ("bloom", 0.7), ("shade", 0.15)),
-        Preset("trinitron", "Trinitron", "Fine unbroken stripes on almost flat glass.", ("mask", 1), ("size", 0.8), ("lines", 0.7), ("sharp", 0.75), ("bend", 0.1), ("shade", 0.15), ("glow", 0.25)),
-        Preset("studio", "Studio monitor", "The sharp lines of a broadcast monitor, straight from the console's RGB output.", ("mask", 1), ("size", 0.6), ("lines", 0.9), ("signal", 0), ("sharp", 0.95), ("bend", 0), ("shade", 0), ("glow", 0.15), ("strength", 0.8)),
-        Preset("megatron", "Megatron monitor", "Phosphors at full strength with nothing lit between them, and no glow. Darker without HDR, as the phosphors stay apart in white too. After the Sony Megatron shader of RetroArch.", ("mask", 1), ("size", 0.6), ("strength", 1), ("apart", 1), ("lines", 0.95), ("signal", 0), ("sharp", 0.8), ("glow", 0), ("bend", 0), ("shade", 0), ("colours", 1), ("bright", 1)),
-        Preset("arcade", "Arcade cabinet", "Coarse, bright and glowing.", ("mask", 2), ("size", 1.5), ("lines", 0.75), ("signal", 0), ("sharp", 0.6), ("glow", 0.55), ("bend", 0.45)),
-        Preset("computer", "Computer monitor", "Dots, and lines so close that they touch.", ("mask", 3), ("size", 0.7), ("lines", 0.3), ("signal", 0), ("sharp", 0.9), ("count", 5), ("bend", 0.3), ("glow", 0.2)),
-        Preset("old", "Old portable", "A small worn tube on an antenna.", ("mask", 2), ("size", 1.6), ("lines", 0.45), ("signal", 3), ("sharp", 0.2), ("glow", 0.7), ("bend", 0.9), ("shade", 0.7), ("align", 0.5), ("after", 0.35), ("colours", 1)),
+        Preset("tv", "Living room television", "A quality television from the 1990s."),
+        Preset("vivid", "Vivid television", "A brighter version of the living room television, with phosphor bloom.", ("bright", 1), ("bloom", 0.7), ("shade", 0.15)),
+        Preset("trinitron", "Trinitron", "Fine vertical stripes on an almost flat screen.", ("mask", 1), ("size", 0.8), ("lines", 0.7), ("sharp", 0.75), ("bend", 0.1), ("shade", 0.15), ("glow", 0.25)),
+        Preset("studio", "Studio monitor", "A sharp broadcast monitor with an RGB signal.", ("mask", 1), ("size", 0.6), ("lines", 0.9), ("signal", 0), ("sharp", 0.95), ("bend", 0), ("shade", 0), ("glow", 0.15), ("strength", 0.8)),
+        Preset("megatron", "Megatron monitor", "Full mask strength without glow, based on RetroArch's Sony Megatron shader. Best in HDR. Darker without it.", ("mask", 1), ("size", 0.6), ("strength", 1), ("apart", 1), ("lines", 0.95), ("signal", 0), ("sharp", 0.8), ("glow", 0), ("bend", 0), ("shade", 0), ("colours", 1), ("bright", 1)),
+        Preset("arcade", "Arcade cabinet", "Coarse scanlines, bright with strong glow.", ("mask", 2), ("size", 1.5), ("lines", 0.75), ("signal", 0), ("sharp", 0.6), ("glow", 0.55), ("bend", 0.45)),
+        Preset("computer", "Computer monitor", "Shadow mask with subtle scanlines.", ("mask", 3), ("size", 0.7), ("lines", 0.3), ("signal", 0), ("sharp", 0.9), ("count", 5), ("bend", 0.3), ("glow", 0.2)),
+        Preset("old", "Old portable", "A small, worn television with an antenna signal.", ("mask", 2), ("size", 1.6), ("lines", 0.45), ("signal", 3), ("sharp", 0.2), ("glow", 0.7), ("bend", 0.9), ("shade", 0.7), ("align", 0.5), ("after", 0.35), ("colours", 1)),
     ];
 
     public override IFilterPass Create(nint device) => new CrtPass(device);
