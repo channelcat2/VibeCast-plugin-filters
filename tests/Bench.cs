@@ -87,12 +87,12 @@ internal sealed class Bench : IDisposable
         var curve = Enumerable.Range(0, 1024).Select(i => to == FrameColour.Pq ? Nits(i / 1023.0) : MathF.Pow(i / 255f, 2.2f)).ToArray();
         unsafe
         {
-            for (var y = 0; y < height; y++)
+            Parallel.For(0, height, y =>
             {
                 var row = (uint*)(map.DataPointer + y * (nint)map.RowPitch);
                 for (var x = 0; x < width; x++)
                     for (var c = 0; c < 3; c++) light[(y * width + x) * 3 + c] = curve[to == FrameColour.Pq ? row[x] >> (10 * c) & 1023 : row[x] >> (8 * c) & 255];
-            }
+            });
         }
         Context.Unmap(copy, 0);
         if (Shots is not null && shot is not null)

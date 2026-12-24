@@ -1,6 +1,7 @@
 // A picture tube, followed from the signal to the glass.
 //
 //   Signal   the picture as light, one texel for each column and line of the tube
+//   Volts    for a cable that mixes neighbours: the same as brightness and colour, as the cable carries them
 //   Sweep    the beam moving along each line: spot width, and what an antenna or composite cable does to the colours
 //   Glow     light that scatters in the glass, at a low resolution
 //   Tube     the lines as beams of light, the phosphors behind the mask, the shape of the glass
@@ -79,37 +80,35 @@ float4 Signal(V v) : SV_Target
 static const float3x3 ToYiq = { 0.299, 0.587, 0.114, 0.5959, -0.2746, -0.3213, 0.2115, -0.5227, 0.3112 };
 static const float3x3 FromYiq = { 1, 0.956, 0.619, 1, -0.272, -0.647, 1, -1.106, 1.703 };
 
+// The cable carries voltages and not light, so its blur happens before the tube turns them into light.
+float4 Volts(V v) : SV_Target { return float4(mul(ToYiq, pow(max(A.Load(int3(v.Pos.xy, 0)).rgb, 0), 1 / 2.2)), 1); }
+
 float4 Sweep(V v) : SV_Target
 {
     float x = v.Uv.x * Grid.x;
     int y = (int)v.Pos.y, mid = (int)floor(x);
-    float s = sqrt(Spot * Spot + LumaBlur * LumaBlur);
-    if (ChromaBlur <= 0)
+    float s = sqrt(Spot * Spot + LumaBlur * LumaBlur), sc = sqrt(s * s + ChromaBlur * ChromaBlur);
+    bool cable = ChromaBlur > 0;
+    int r = cable ? min((int)ceil(sc * 2.5), 28) : min((int)ceil(s * 3), 8);
+    // The weights of a bell curve, one after the other: from each to the next is a factor, which changes by a factor that stays the same.
+    // From the middle outwards, where they only get smaller.
+    float d = mid + 0.5 - x;
+    float2 k = -0.5 / float2(s * s, sc * sc), more = exp(2 * k), here = exp(k * d * d);
+    float2 right = here, left = here, on = exp(k * (1 + 2 * d)), back = exp(k * (1 - 2 * d));
+    float3 sum = A.Load(int3(mid, y, 0)).rgb * (cable ? here.xyy : here.xxx);
+    float2 all = here;
+    [loop] for (int i = 1; i <= r; i++)
     {
-        int r = min((int)ceil(s * 3), 8);
-        float3 sum = 0; float all = 0;
-        [loop] for (int i = -r; i <= r; i++)
-        {
-            float d = (mid + i + 0.5 - x) / s, w = exp(-0.5 * d * d);
-            int at = mid + i;
-            sum += (at >= 0 && at < (int)Grid.x) ? A.Load(int3(at, y, 0)).rgb * w : 0;
-            all += w;
-        }
-        return float4(sum / all, 1);
+        right *= on;
+        left *= back;
+        on *= more;
+        back *= more;
+        // Beside the picture there is nothing to load, which is black.
+        sum += A.Load(int3(mid + i, y, 0)).rgb * (cable ? right.xyy : right.xxx) + A.Load(int3(mid - i, y, 0)).rgb * (cable ? left.xyy : left.xxx);
+        all += right + left;
     }
-    // The cable carries voltages and not light, so its blur happens before the tube turns them into light.
-    float sc = sqrt(s * s + ChromaBlur * ChromaBlur);
-    int r = min((int)ceil(sc * 2.5), 28);
-    float3 yiq = 0; float2 all2 = 0;
-    [loop] for (int i = -r; i <= r; i++)
-    {
-        float d = mid + i + 0.5 - x;
-        float2 w = exp(-0.5 * d * d / float2(s * s, sc * sc));
-        int at = mid + i;
-        if (at >= 0 && at < (int)Grid.x) yiq += mul(ToYiq, pow(max(A.Load(int3(at, y, 0)).rgb, 0), 1 / 2.2)) * w.xyy;
-        all2 += w;
-    }
-    return float4(pow(max(mul(FromYiq, yiq / all2.xyy), 0), 2.2), 1);
+    if (!cable) return float4(sum / all.x, 1);
+    return float4(pow(max(mul(FromYiq, sum / all.xyy), 0), 2.2), 1);
 }
 
 // ---- Glow ----
@@ -131,12 +130,6 @@ float4 GlowDown(V v) : SV_Target { return Blur(v.Uv, float2(0, P[5].x)); }
 
 // ---- Tube ----
 
-float3 Erf(float3 x)
-{
-    float3 q = x * x;
-    return sign(x) * sqrt(1 - exp(-q * (1.2732395 + 0.147 * q) / (1 + 0.147 * q)));
-}
-
 float3 SweepAt(float2 uv)
 {
     float3 c = A.SampleLevel(Smooth, uv, 0).rgb;
@@ -150,6 +143,8 @@ float3 SweepAt(float2 uv)
 }
 
 /// The light of the beams that pass near, over the height of one pixel. Bright parts of a line are wider, as more current makes a wider spot.
+/// A bell curve seen through a pixel is very nearly a bell curve again, wider by what the pixel adds, so that one takes the place of the two integrals
+/// between the edges of the pixel.
 float3 Beams(float2 uv, float tall)
 {
     float y = uv.y * Grid.y;
@@ -160,11 +155,13 @@ float3 Beams(float2 uv, float tall)
         float at = first + i;
         if (at < 0 || at >= Grid.y) continue;
         float3 c = SweepAt(float2(uv.x, (at + 0.5) / Grid.y));
-        float3 w = lerp(BeamThin, BeamWide, sqrt(saturate(c))) * 1.41421356;
+        float3 w = lerp(BeamThin, BeamWide, sqrt(saturate(c)));
         float3 d = y - at - 0.5 + float3(MissDown, 0, -MissDown);
-        sum += c * (Erf((d + tall) / w) - Erf((d - tall) / w));
+        float3 one = rsqrt(w * w + tall * tall / 3);
+        d *= one;
+        sum += c * one * exp2(d * d * -0.72134752);
     }
-    return sum / (4 * tall);
+    return sum * 0.39894228;
 }
 
 /// How much of a pixel lies in stripes of this width, one in each unit. Half is half a pixel in the same unit.
@@ -244,10 +241,11 @@ float4 Tube(V v) : SV_Target
     if (edge <= 0) return float4(To == 0 ? 0 : Out(0, 0).rgb, 1);
 
     float3 light = Beams(uv, 0.5 * Grid.y / DstRect.w) * Gain;
-    if (Halo > 0) light = lerp(light, B.SampleLevel(Smooth, uv, 0).rgb * Gain, Halo);
+    float3 glow = Glass > 0 ? B.SampleLevel(Smooth, uv, 0).rgb * Gain : 0; // Both kinds of glow come and go together.
+    light = lerp(light, glow, Halo);
     // Bent phosphors fall on the pixels a little differently from place to place, and where the light is cut off at what the screen can show, that is seen as curved bands.
     light = Phosphors(Screen(light), Straight > 0 ? v.Pos.xy - round(DstRect.xy) : uv * DstRect.zw, Room);
-    if (Glass > 0) light = lerp(light, Screen(B.SampleLevel(Smooth, uv, 0).rgb * Gain), Glass);
+    if (Glass > 0) light = lerp(light, Screen(glow), Glass);
     light *= 1 - Vignette * dot(c * c, c * c) * 0.5;
     light *= edge;
     if (To == 1) return float4(ToPq(max(mul(P3To2020, light), 0) * White) + Tri(v.Pos.xy, Number % 64) / 1023, 1);

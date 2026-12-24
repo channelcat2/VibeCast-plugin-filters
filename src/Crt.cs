@@ -118,7 +118,7 @@ public sealed class Crt : VideoFilter
 
     private sealed class CrtPass(nint device) : Pass(device)
     {
-        private Layer? _signal, _before, _sweep, _small, _glow, _wide;
+        private Layer? _signal, _before, _volts, _sweep, _small, _glow, _wide;
         private long _last = -1;
         private (int, FrameColour, FrameColour, double)? _kind;
         private float[,] _matrix = Matrix(0);
@@ -212,7 +212,9 @@ public sealed class Crt : VideoFilter
 
             var width = (int)Math.Min(MathF.Ceiling(f.W), 4096);
             var sweep = Fit(ref _sweep, width, lines);
-            Step(context, "Sweep", sweep.Target, width, lines, null, at.View);
+            var carried = at;
+            if (signal > 0) Step(context, "Volts", (carried = Fit(ref _volts, columns, lines)).Target, columns, lines, null, at.View);
+            Step(context, "Sweep", sweep.Target, width, lines, null, carried.View);
 
             Layer? glow = null;
             if (V("glow") > 0)
@@ -230,14 +232,14 @@ public sealed class Crt : VideoFilter
                 Step(context, "GlowDown", far.Target, gw, gh, null, small.View);
                 glow = far;
             }
-            Step(context, "Tube", target, f.TargetWidth, f.TargetHeight, null, sweep.View, glow?.View ?? at.View);
+            Step(context, "Tube", target, f.TargetWidth, f.TargetHeight, null, sweep.View, glow?.View ?? at.View, (f.X, f.Y, f.W, f.H));
         }
 
         private Vector4 Row(int r) => new(_matrix[r, 0], _matrix[r, 1], _matrix[r, 2], 0);
 
         public override void Dispose()
         {
-            foreach (var l in new[] { _signal, _before, _sweep, _small, _glow, _wide }) l?.Dispose();
+            foreach (var l in new[] { _signal, _before, _volts, _sweep, _small, _glow, _wide }) l?.Dispose();
             base.Dispose();
         }
     }

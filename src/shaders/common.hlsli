@@ -34,7 +34,12 @@ V Whole(uint id : SV_VertexID)
 
 static const float PqM1 = 0.1593017578125, PqM2 = 78.84375, PqC1 = 0.8359375, PqC2 = 18.8515625, PqC3 = 18.6875;
 float3 FromPq(float3 v) { float3 p = pow(saturate(v), 1 / PqM2); return 10000 * pow(max(p - PqC1, 0) / (PqC2 - PqC3 * p), 1 / PqM1); }
-float3 ToPq(float3 nits) { float3 y = pow(saturate(nits / 10000), PqM1); return pow((PqC1 + PqC2 * y) / (1 + PqC3 * y), PqM2); }
+/// The curve itself needs two powers for each colour, which was a good part of the time of a filter. This is within a hundredth of a step of a 10-bit screen.
+float3 ToPq(float3 nits)
+{
+    float3 t = sqrt(sqrt(saturate(nits / 10000)));
+    return (6.70879701e-6 + t * (1.57979479e-3 + t * (5.96346741 + t * (1900.39706 + t * 1817.80892)))) / (1 + t * (45.3033016 + t * (665.256592 + t * (2000.37384 + t * 1012.25956))));
+}
 
 static const float3x3 To2020 = { 0.6274, 0.3293, 0.0433, 0.0691, 0.9195, 0.0114, 0.0164, 0.0880, 0.8956 };
 
@@ -52,6 +57,13 @@ float Luma(float3 light) { return From == 1 ? dot(light, float3(0.2627, 0.6780, 
 float Hash(float3 p) { p = frac(p * float3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yzx + 33.33); return frac((p.x + p.y) * p.z); }
 float Tri(float2 at, float seed) { return Hash(float3(at, seed)) - Hash(float3(at + 71.7, seed + 3)); }
 
+/// Light from 0 to 1 as an ordinary screen takes it: the power of 1 / 2.2, within a two hundredth of a step of an 8-bit screen.
+float3 ToSdr(float3 light)
+{
+    float3 t = sqrt(sqrt(saturate(light)));
+    return max((-1.38926105e-5 + t * (8.88341308e-3 + t * (1.8016231 + t * 7.76989499))) / (1 + t * (7.40681258 + t * (1.43086406 - t * 0.25742207))), 0);
+}
+
 /// Light as the target wants it.
 float4 Out(float3 light, float2 at)
 {
@@ -59,7 +71,7 @@ float4 Out(float3 light, float2 at)
     float n = Tri(at, Number % 64);
     if (To == 1) return float4(ToPq((From == 1 ? light : mul(To2020, light)) * White) + n / 1023, 1);
     if (To == 2) return float4(light * White / 80, 1);
-    return float4(pow(saturate(light), 1 / 2.2) + n / 255, 1);
+    return float4(ToSdr(light) + n / 255, 1);
 }
 
 /// Where a pixel of the target is in the picture, from 0 to 1.

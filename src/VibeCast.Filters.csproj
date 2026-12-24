@@ -7,12 +7,13 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="VibeCast.Filters.Tests" />
+    <InternalsVisibleTo Include="Cost" />
     <Reference Include="VibeCast.Sdk" HintPath="..\lib\VibeCast.Sdk.dll" Private="false" />
     <Reference Include="VibeCast.Core" HintPath="..\lib\VibeCast.Core.dll" Private="false" />
     <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
     <Content Include="..\plugin.json" Link="plugin.json" CopyToOutputDirectory="PreserveNewest" />
     <Shader Include="Whole" File="common.hlsli" Kind="vs_5_0" />
-    <Shader Include="Signal;Sweep;GlowAcross;GlowDown;Tube" File="crt.hlsl" Kind="ps_5_0" />
+    <Shader Include="Signal;Volts;Sweep;GlowAcross;GlowDown;Tube" File="crt.hlsl" Kind="ps_5_0" />
     <Shader Include="Plain;Sharp;Lcd;Tape;Film;Mono" File="looks.hlsl" Kind="ps_5_0" />
     <Shader Include="Small;SpreadAcross;SpreadDown;Lines;Detail;Shine;Grade;Lamps;Lens;Cells;Redraw;Paste" File="modern.hlsl" Kind="ps_5_0" />
     <EmbeddedResource Include="@(Shader->'shaders\compiled\%(Identity).cso')" LogicalName="%(Filename)" />

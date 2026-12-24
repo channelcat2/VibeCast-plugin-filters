@@ -58,6 +58,8 @@ internal abstract class Pass : IFilterPass
     private readonly Dictionary<string, ID3D11PixelShader> _shaders = [];
     private readonly ID3D11ShaderResourceView?[] _views = new ID3D11ShaderResourceView?[3];
     protected Constants C;
+    /// <summary>For tools/Cost: told after each step.</summary>
+    internal static Action<string>? Mark;
 
     protected Pass(nint device)
     {
@@ -125,8 +127,8 @@ internal abstract class Pass : IFilterPass
 
     protected abstract void Draw(ID3D11DeviceContext context, ID3D11ShaderResourceView source, ID3D11RenderTargetView target, in FilterFrame f, IReadOnlyDictionary<string, double> v);
 
-    /// <summary>One step: a shader over the whole of a target.</summary>
-    protected void Step(ID3D11DeviceContext context, string shader, ID3D11RenderTargetView target, int width, int height, ID3D11ShaderResourceView? source, ID3D11ShaderResourceView? a = null, ID3D11ShaderResourceView? b = null)
+    /// <summary>One step: a shader over the whole of a target. With a part, only there, and the rest becomes black, which costs nothing.</summary>
+    protected void Step(ID3D11DeviceContext context, string shader, ID3D11RenderTargetView target, int width, int height, ID3D11ShaderResourceView? source, ID3D11ShaderResourceView? a = null, ID3D11ShaderResourceView? b = null, (float X, float Y, float W, float H)? part = null)
     {
         C.DstSize = new(width, height);
         var map = context.Map(_constants, MapMode.WriteDiscard);
@@ -136,11 +138,19 @@ internal abstract class Pass : IFilterPass
         Array.Clear(_views);
         context.PSSetShaderResources(0, _views!);
         context.OMSetRenderTargets(target);
-        context.RSSetViewport(new Viewport(0, 0, width, height));
+        var (x, y, w, h) = (0f, 0f, (float)width, (float)height);
+        if (part is { } p && (p.X >= 1 || p.Y >= 1 || p.X + p.W <= width - 1 || p.Y + p.H <= height - 1))
+        {
+            context.ClearRenderTargetView(target, new Color4(0, 0, 0, 1));
+            (x, y) = (MathF.Max(0, MathF.Floor(p.X)), MathF.Max(0, MathF.Floor(p.Y)));
+            (w, h) = (MathF.Min(width, MathF.Ceiling(p.X + p.W)) - x, MathF.Min(height, MathF.Ceiling(p.Y + p.H)) - y);
+        }
+        context.RSSetViewport(new Viewport(x, y, w, h));
         (_views[0], _views[1], _views[2]) = (source, a, b);
         context.PSSetShaderResources(0, _views!);
         context.PSSetShader(Shader(shader));
         context.Draw(3, 0);
+        Mark?.Invoke(shader);
     }
 
     /// <summary>A layer of this size, made again when the size changed.</summary>

@@ -230,6 +230,35 @@ public sealed class FilterTests(ITestOutputHelper output) : IDisposable
                 output.WriteLine($"{f.Id} {what}: {_bench.Draw(f, Of(f.Id, f.Presets.FirstOrDefault()?.Id), picture, 3840, 2160, lines, columns, FrameColour.Pq, times: Environment.GetEnvironmentVariable("VIBECAST_SOFTWARE") == "1" ? 3 : 100).Milliseconds:0.00} ms");
     }
 
+    /// <summary>The curves of the screen are worked out in a quicker way than by their formulas, which must not be seen. The noise on them is one step at most.</summary>
+    [Fact]
+    public void TheCurvesOfTheScreenAreRight()
+    {
+        for (var g = 0; g < 256; g += 5)
+        {
+            var light = Math.Pow(g / 255.0, 2.2);
+            var hdr = _bench.Draw(Look1.All.First(f => f.Id == "sharp"), Of("sharp"), Flat(16, 16, (byte)g, (byte)g, (byte)g), 64, 64, 16, 16, FrameColour.Pq, 1000).Light;
+            Assert.InRange(Steps(Mean(hdr, 1, 64, 0, 64, 0, 64)) - Steps(light * 1000), -0.35, 0.35);
+            var sdr = _bench.Draw(Look1.All.First(f => f.Id == "sharp"), Of("sharp"), Flat(16, 16, (byte)g, (byte)g, (byte)g), 64, 64, 16, 16).Light;
+            Assert.InRange(255 * Math.Pow(Mean(sdr, 1, 64, 0, 64, 0, 64), 1 / 2.2) - g, -0.35, 0.35);
+        }
+
+        static double Steps(double nits) { var y = Math.Pow(nits / 10000, 0.1593017578125); return 1023 * Math.Pow((0.8359375 + 18.8515625 * y) / (1 + 18.6875 * y), 78.84375); }
+    }
+
+    /// <summary>A wide cable and a narrow spot together, at the most columns: the sum along a line must neither end nor run away.</summary>
+    [Fact]
+    public void EveryCableKeepsTheBrightness()
+    {
+        foreach (var (columns, lines) in new[] { (160, 144), (256, 224), (640, 480), (1024, 768) })
+            for (var signal = 0; signal < 4; signal++)
+                foreach (var sharp in new[] { 0.0, 0.6, 1 })
+                {
+                    var light = _bench.Draw(new Crt(), Of("crt", null, ("mask", 0), ("glow", 0), ("shade", 0), ("bend", 0), ("gamma", 2.2), ("bright", 1), ("lines", 0), ("signal", signal), ("sharp", sharp)), Flat(columns, lines, 180, 120, 60), 1440, 1080, lines, columns).Light;
+                    foreach (var (c, v) in new[] { (0, 180), (1, 120), (2, 60) }) Assert.InRange(Mean(light, c, 1440, 500, 900, 400, 700) / Math.Pow(v / 255.0, 2.2), 0.95, 1.05);
+                }
+    }
+
     [Fact]
     public void KeepsPicturesToLookAt()
     {
