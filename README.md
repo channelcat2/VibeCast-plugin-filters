@@ -41,6 +41,8 @@ dotnet build src -c Release
 
 `lib` holds the two libraries of VibeCast that it is built against. [How plugins work](https://channelcat2.github.io/VibeCast/make-a-plugin.html) says how to try a build in VibeCast, and how a version is published.
 
+`tools/Cost` measures how long each step of a filter takes on the graphics card, and how far its picture is from an earlier one.
+
 The shaders in `src/shaders` are compiled into `src/shaders/compiled` when the Windows SDK is there. Without it, the compiled ones are used as they are.
 
 ## Licence

@@ -2,7 +2,7 @@
   "id": "filters",
   "name": "Video filters",
   "description": "Changes how films and games look: a picture tube with real phosphors, brighter lights and more depth, ultra detail, cinema colours, smooth pixels, VHS, film grain and more.",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "api": 1,
   "assembly": "VibeCast.Filters.dll",
   "requires": {},
