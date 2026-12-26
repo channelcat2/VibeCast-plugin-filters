@@ -1,5 +1,4 @@
 using System.Numerics;
-using Vortice.Direct3D11;
 
 namespace VibeCast.Filters;
 
@@ -49,7 +48,8 @@ public sealed class Crt : VideoFilter
         Preset("old", "Old portable", "A small, worn television with an antenna signal.", ("mask", 2), ("size", 1.6), ("lines", 0.45), ("signal", 3), ("sharp", 0.2), ("glow", 0.7), ("bend", 0.9), ("shade", 0.7), ("align", 0.5), ("after", 0.35), ("colours", 1)),
     ];
 
-    public override IFilterPass Create(nint device) => new CrtPass(device);
+    public override IFilterPass Create(nint device) => new Pass(device, new Tube());
+    public override WebFilter ForWeb(in FilterFrame frame, IReadOnlyDictionary<string, double> values) => Noted.Of(new Tube(), frame, values);
 
     /// <summary>What the phosphors' red, green and blue are in the colours of today's screens, with their own white.</summary>
     internal static float[,] Matrix(int colours)
@@ -116,14 +116,14 @@ public sealed class Crt : VideoFilter
         return i;
     }
 
-    private sealed class CrtPass(nint device) : Pass(device)
+    private sealed class Tube : Recipe
     {
         private Layer? _signal, _before, _volts, _sweep, _small, _glow, _wide;
         private long _last = -1;
         private (int, FrameColour, FrameColour, double)? _kind;
         private float[,] _matrix = Matrix(0);
 
-        protected override void Draw(ID3D11DeviceContext context, ID3D11ShaderResourceView source, ID3D11RenderTargetView target, in FilterFrame f, IReadOnlyDictionary<string, double> v)
+        protected override void Draw(in FilterFrame f, IReadOnlyDictionary<string, double> v)
         {
             float V(string id) => (float)v[id];
             var film = f.Lines <= 0;
@@ -208,13 +208,13 @@ public sealed class Crt : VideoFilter
             if (f.Number == _last) C.P[3].Z = 0; // The same picture drawn again does not fade.
             _last = f.Number;
             var at = Fit(ref _signal, columns, lines);
-            Step(context, "Signal", at.Target, columns, lines, source, before?.View);
+            Step("Signal", at, Source, before);
 
             var width = (int)Math.Min(MathF.Ceiling(f.W), 4096);
             var sweep = Fit(ref _sweep, width, lines);
             var carried = at;
-            if (signal > 0) Step(context, "Volts", (carried = Fit(ref _volts, columns, lines)).Target, columns, lines, null, at.View);
-            Step(context, "Sweep", sweep.Target, width, lines, null, carried.View);
+            if (signal > 0) Step("Volts", carried = Fit(ref _volts, columns, lines), null, at);
+            Step("Sweep", sweep, null, carried);
 
             Layer? glow = null;
             if (V("glow") > 0)
@@ -224,15 +224,15 @@ public sealed class Crt : VideoFilter
                 C.P[5].X = 0.0034f;
                 var small = Fit(ref _small, gw, gh);
                 glow = Fit(ref _glow, gw, gh);
-                Step(context, "GlowAcross", small.Target, gw, gh, null, at.View);
-                Step(context, "GlowDown", glow.Target, gw, gh, null, small.View);
+                Step("GlowAcross", small, null, at);
+                Step("GlowDown", glow, null, small);
                 C.P[5].X = 0.011f;
                 var far = Fit(ref _wide, gw, gh);
-                Step(context, "GlowAcross", small.Target, gw, gh, null, glow.View);
-                Step(context, "GlowDown", far.Target, gw, gh, null, small.View);
+                Step("GlowAcross", small, null, glow);
+                Step("GlowDown", far, null, small);
                 glow = far;
             }
-            Step(context, "Tube", target, f.TargetWidth, f.TargetHeight, null, sweep.View, glow?.View ?? at.View, (f.X, f.Y, f.W, f.H));
+            Show("Tube", f, null, sweep, glow ?? at, true);
         }
 
         private Vector4 Row(int r) => new(_matrix[r, 0], _matrix[r, 1], _matrix[r, 2], 0);

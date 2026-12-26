@@ -1,6 +1,3 @@
-using System.Numerics;
-using Vortice.Direct3D11;
-
 namespace VibeCast.Filters;
 
 /// <summary>A filter of one step, whose settings go to the shader in their order.</summary>
@@ -18,7 +15,8 @@ public sealed class Look1 : VideoFilter
     public override bool Moves { get; }
     public override IReadOnlyList<FilterSetting> Settings { get; }
     public override IReadOnlyList<FilterPreset> Presets { get; }
-    public override IFilterPass Create(nint device) => new LookPass(device, this);
+    public override IFilterPass Create(nint device) => new Pass(device, new Single(this));
+    public override WebFilter ForWeb(in FilterFrame frame, IReadOnlyDictionary<string, double> values) => Noted.Of(new Single(this), frame, values);
 
     private static FilterSetting Part(string id, string name, string help, double value) => new(id, name, help, value, 0, 1, 0.05);
     private static FilterPreset Preset(string id, string name, string help, params (string Id, double Value)[] values) => new(id, name, help, values.ToDictionary(v => v.Id, v => v.Value));
@@ -69,14 +67,14 @@ public sealed class Look1 : VideoFilter
         ]),
     ];
 
-    private sealed class LookPass(nint device, Look1 look) : Pass(device)
+    private sealed class Single(Look1 look) : Recipe
     {
-        protected override void Draw(ID3D11DeviceContext context, ID3D11ShaderResourceView source, ID3D11RenderTargetView target, in FilterFrame f, IReadOnlyDictionary<string, double> v)
+        protected override void Draw(in FilterFrame f, IReadOnlyDictionary<string, double> v)
         {
             var i = 0;
             foreach (var s in look.Settings.Take(4)) C.P[0][i++] = (float)v[s.Id];
             if (look._grid is { } grid && grid(f, v) is var (columns, lines)) C.Grid = new(columns, lines);
-            Step(context, look._shader, target, f.TargetWidth, f.TargetHeight, source);
+            Show(look._shader, f, Source);
         }
     }
 }

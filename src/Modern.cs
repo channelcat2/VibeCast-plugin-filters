@@ -1,6 +1,3 @@
-using Vortice.Direct3D11;
-using Vortice.DXGI;
-
 namespace VibeCast.Filters;
 
 /// <summary>Filters that improve a picture, see shaders/modern.hlsl.</summary>
@@ -13,7 +10,8 @@ public sealed class Modern : VideoFilter
     public override string Help { get; }
     public override IReadOnlyList<FilterSetting> Settings { get; }
     public override IReadOnlyList<FilterPreset> Presets { get; }
-    public override IFilterPass Create(nint device) => new ModernPass(device, Id);
+    public override IFilterPass Create(nint device) => new Pass(device, new Steps(Id));
+    public override WebFilter ForWeb(in FilterFrame frame, IReadOnlyDictionary<string, double> values) => Noted.Of(new Steps(Id), frame, values);
 
     private static FilterSetting Part(string id, string name, string help, double value) => new(id, name, help, value, 0, 1, 0.05);
     private static FilterPreset Preset(string id, string name, string help, params (string Id, double Value)[] values) => new(id, name, help, values.ToDictionary(v => v.Id, v => v.Value));
@@ -61,56 +59,56 @@ public sealed class Modern : VideoFilter
             [Part("much", "Strength", "How much pixel corners are smoothed.", 1), new("rows", "Resolution for films", "The number of pixel rows used for films. Games use their own resolution.", 400, 120, 480, 20) { Format = "0" }], []),
     ];
 
-    private sealed class ModernPass(nint device, string id) : Pass(device)
+    private sealed class Steps(string id) : Recipe
     {
         private Layer? _one, _two, _lines, _wide, _large;
 
-        protected override void Draw(ID3D11DeviceContext context, ID3D11ShaderResourceView source, ID3D11RenderTargetView target, in FilterFrame f, IReadOnlyDictionary<string, double> v)
+        protected override void Draw(in FilterFrame f, IReadOnlyDictionary<string, double> v)
         {
             float V(string s) => (float)v[s];
             const int h = 270;
             var w = Math.Clamp((int)(h * f.W / f.H), 16, 2048);
-            void Spread(ref Layer? to, ID3D11ShaderResourceView from, float step, Format format, bool down = true)
+            void Spread(ref Layer? to, Layer from, float step, bool full, bool down = true)
             {
                 C.P[7].X = step;
-                var end = Fit(ref to, w, h, format);
-                if (!down) { Step(context, "SpreadAcross", end.Target, w, h, null, from); return; }
-                var half = Fit(ref _two, w, h, format);
-                Step(context, "SpreadAcross", half.Target, w, h, null, from);
-                Step(context, "SpreadDown", end.Target, w, h, null, half.View);
+                var end = Fit(ref to, w, h, full);
+                if (!down) { Step("SpreadAcross", end, null, from); return; }
+                var half = Fit(ref _two, w, h, full);
+                Step("SpreadAcross", half, null, from);
+                Step("SpreadDown", end, null, half);
             }
             switch (id)
             {
                 case "crisp" or "radiance":
                     // Full floats: the squares of nearly equal numbers are subtracted.
-                    const Format fine = Format.R32G32B32A32_Float;
+                    const bool fine = true;
                     C.P[0] = id == "crisp" ? new(V("sharp"), V("depth"), V("clean"), V("colour")) : new(V("lights"), V("depth"), V("colour"), V("shadows"));
                     var small = Fit(ref _one, w, h, fine);
-                    Step(context, "Small", small.Target, w, h, source);
-                    Spread(ref _wide, small.View, 1.5f, fine);
-                    Step(context, "Lines", small.Target, w, h, null, _wide!.View);
-                    Spread(ref _lines, small.View, 1.2f, fine);
-                    if (id == "radiance") { Spread(ref _wide, _lines!.View, 4, fine); Spread(ref _large, _wide!.View, 9, fine); }
-                    Step(context, id == "crisp" ? "Detail" : "Shine", target, f.TargetWidth, f.TargetHeight, source, _lines!.View, _large?.View);
+                    Step("Small", small, Source);
+                    Spread(ref _wide, small, 1.5f, fine);
+                    Step("Lines", small, null, _wide);
+                    Spread(ref _lines, small, 1.2f, fine);
+                    if (id == "radiance") { Spread(ref _wide, _lines!, 4, fine); Spread(ref _large, _wide!, 9, fine); }
+                    Show(id == "crisp" ? "Detail" : "Shine", f, Source, _lines, _large);
                     break;
                 case "evening":
                     C.P[0] = new(V("look"), V("much"), V("colour"), V("contrast"));
-                    Step(context, "Grade", target, f.TargetWidth, f.TargetHeight, source);
+                    Show("Grade", f, Source);
                     break;
                 case "lens":
-                    const Format half16 = Format.R16G16B16A16_Float;
+                    const bool half16 = false;
                     C.P[0] = new(V("glow"), V("streaks"), V("fringe"), V("shade"));
                     C.P[1] = new(V("warm"), 0, 0, 0);
                     var lamps = Fit(ref _one, w, h, half16);
-                    Step(context, "Lamps", lamps.Target, w, h, source);
-                    Spread(ref _lines, lamps.View, 1.2f, half16);
-                    Spread(ref _wide, _lines!.View, 3.5f, half16);
+                    Step("Lamps", lamps, Source);
+                    Spread(ref _lines, lamps, 1.2f, half16);
+                    Spread(ref _wide, _lines!, 3.5f, half16);
                     // Two short blurs to the side make a long even one.
-                    Spread(ref _large, lamps.View, 2, half16, false);
-                    Spread(ref _lines, _large!.View, 7, half16, false);
+                    Spread(ref _large, lamps, 2, half16, false);
+                    Spread(ref _lines, _large!, 7, half16, false);
                     C.P[7].X = 1.6f; // Large lamps would make a bar with hard edges.
-                    Step(context, "SpreadDown", _large.Target, w, h, null, _lines!.View);
-                    Step(context, "Lens", target, f.TargetWidth, f.TargetHeight, source, _wide!.View, _large.View);
+                    Step("SpreadDown", _large!, null, _lines);
+                    Show("Lens", f, Source, _wide, _large);
                     break;
                 default:
                     var (columns, lines) = Look1.Points(f, v);
@@ -118,11 +116,11 @@ public sealed class Modern : VideoFilter
                     C.P[0] = new(V("much"), 0, 0, 0);
                     // Drawn at a whole multiple, where every edge between two pixels falls between two texels, and then brought to size.
                     var by = Math.Clamp((int)MathF.Ceiling(Math.Max(f.W / columns, f.H / lines)), 1, Math.Max(1, Math.Min(8192 / columns, 8192 / lines)));
-                    var cells = Fit(ref _one, columns, lines, Format.R16G16B16A16_Float);
-                    var large = Fit(ref _large, columns * by, lines * by, Format.R16G16B16A16_Float);
-                    Step(context, "Cells", cells.Target, columns, lines, source);
-                    Step(context, "Redraw", large.Target, columns * by, lines * by, null, cells.View);
-                    Step(context, "Paste", target, f.TargetWidth, f.TargetHeight, null, large.View);
+                    var cells = Fit(ref _one, columns, lines);
+                    var large = Fit(ref _large, columns * by, lines * by);
+                    Step("Cells", cells, Source);
+                    Step("Redraw", large, null, cells);
+                    Show("Paste", f, null, large);
                     break;
             }
         }

@@ -17,6 +17,8 @@
     <Shader Include="Plain;Sharp;Lcd;Tape;Film;Mono" File="looks.hlsl" Kind="ps_5_0" />
     <Shader Include="Small;SpreadAcross;SpreadDown;Lines;Detail;Shine;Grade;Lamps;Lens;Cells;Redraw;Paste" File="modern.hlsl" Kind="ps_5_0" />
     <EmbeddedResource Include="@(Shader->'shaders\compiled\%(Identity).cso')" LogicalName="%(Filename)" />
+    <!-- The same shaders for the videos of websites, made by tools/Glsl. -->
+    <EmbeddedResource Include="shaders\web\*.glsl" LogicalName="%(Filename).glsl" />
   </ItemGroup>
   <!-- The compiled shaders are in the repository, so that building needs no Windows SDK. With one, those that changed are compiled again. -->
   <Target Name="Shaders" BeforeTargets="BeforeBuild" Condition="'$(Fxc)' != ''" Inputs="shaders\%(Shader.File);shaders\common.hlsli" Outputs="shaders\compiled\%(Shader.Identity).cso">
