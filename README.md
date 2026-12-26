@@ -1,6 +1,6 @@
 # Video filters for VibeCast
 
-A plugin for [VibeCast](https://github.com/channelcat2/VibeCast) that changes how films and games look. Add it under **Settings > Plugins**. Then choose **Filter** in the menu of a film. Every filter has parts that can be turned, and the picture follows at once.
+A plugin for [VibeCast](https://github.com/channelcat2/VibeCast) that changes how films, online videos and games look. Add it under **Settings > Plugins**. Then choose **Filter** in the menu of a film, or of a video in YouTube, Twitch or Instagram. Every filter has parts that can be turned, and the picture follows at once.
 
 ![One film with five filters](https://channelcat2.github.io/VibeCast/pictures/filters.webp)
 
@@ -27,7 +27,8 @@ A plugin for [VibeCast](https://github.com/channelcat2/VibeCast) that changes ho
 - **Megatron monitor** is for bright HDR screens: phosphors at full strength and nothing lit between them. On a screen without HDR it is darker, so that white does not fill the gaps.
 - An LG OLED television has its colours in another order than most screens. Choose it under **Settings > Plugins > Video filters > Subpixel layout**, and the phosphors fall on the right ones.
 - It takes about 0.5 ms for a 4K picture on an RTX 4090.
-- It works for films from Plex and for games. The streaming services can't be filtered, because their players draw the picture themselves.
+- It works for films from Plex, for games, and for videos of YouTube, Twitch and Instagram. Other streaming services protect their videos, so those stay as they are.
+- An HDR video of YouTube plays in SDR while it has a filter.
 - Without a filter, nothing touches the picture. HDR and Dolby playback are then exactly as before.
 
 ## Working on it
@@ -43,7 +44,7 @@ dotnet build src -c Release
 
 `tools/Cost` measures how long each step of a filter takes on the graphics card, and how far its picture is from an earlier one.
 
-The shaders in `src/shaders` are compiled into `src/shaders/compiled` when the Windows SDK is there. Without it, the compiled ones are used as they are.
+The shaders in `src/shaders` are compiled into `src/shaders/compiled` when the Windows SDK is there. Without it, the compiled ones are used as they are. After a change of a shader, run `tools/Glsl` too: it makes `src/shaders/web`, which draws the same filter on a website.
 
 ## Licence
 

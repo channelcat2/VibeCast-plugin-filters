@@ -395,4 +395,45 @@ public sealed class FilterTests(ITestOutputHelper output) : IDisposable
             }
         }
     }
+
+    private static string Shaders([System.Runtime.CompilerServices.CallerFilePath] string file = "") => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, "..", "src", "shaders"));
+
+    [Fact]
+    public void TheShadersOfTheWebAreUpToDate()
+    {
+        var text = string.Concat(new[] { "common.hlsli", "crt.hlsl", "looks.hlsl", "modern.hlsl" }.Select(f => File.ReadAllText(Path.Combine(Shaders(), f)).Replace("\r", "")));
+        var stamp = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
+        Assert.True(stamp == File.ReadAllText(Path.Combine(Shaders(), "web", "from.txt")).Trim(), "A shader was changed. Run tools/Glsl, so that websites get the same filters.");
+    }
+
+    /// <summary>Each filter with each preset gives a website steps that fit together, for a film between black bars and for a small window.</summary>
+    [Fact]
+    public void EveryFilterWorksForWebsites()
+    {
+        foreach (var filter in All)
+            foreach (var preset in filter.Presets.Select(p => p.Id).DefaultIfEmpty(null))
+                foreach (var (w, h, ph) in new[] { (3840, 2160, 1600), (1280, 720, 720), (640, 360, 360) })
+                {
+                    var frame = new FilterFrame
+                    {
+                        SourceWidth = 1920, SourceHeight = 1080, SourceW = 1920, SourceH = 1080, TargetWidth = w, TargetHeight = h, Y = (h - ph) / 2, W = w, H = ph,
+                        From = FrameColour.Sdr, To = FrameColour.Sdr, WhiteNits = 203, PeakNits = 203,
+                    };
+                    var web = filter.ForWeb(frame, filter.Values(Of(filter.Id, preset)));
+                    var name = $"{filter.Id} {preset} {w}x{h}";
+                    Assert.True(web is { Turns.Count: > 0 }, name);
+                    Assert.All(web!.Layers, l => Assert.True(l is { Width: > 0, Height: > 0 }, name));
+                    foreach (var turn in web.Turns)
+                    {
+                        Assert.True(turn[^1].To == WebStep.Screen, name);
+                        foreach (var s in turn)
+                        {
+                            Assert.Contains("#version 300 es", web.Shaders[s.Shader]);
+                            Assert.All(new[] { s.To, s.A, s.B }, l => Assert.True(l < web.Layers.Count, name));
+                            Assert.True(s.To == WebStep.Screen || s.To != s.A && s.To != s.B, name);
+                            Assert.True(s.Constants.Length % 16 == 0 && web.TimeAt + 4 <= s.Constants.Length && web.NumberAt + 4 <= s.Constants.Length, name);
+                        }
+                    }
+                }
+    }
 }

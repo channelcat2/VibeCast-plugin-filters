@@ -35,8 +35,13 @@ internal static unsafe class Program
                 catch (InvalidOperationException e) { failed++; Console.WriteLine($"{name} FAILED: {e.Message}"); }
             }
         }
+        if (failed == 0) File.WriteAllText(Path.Combine(to, "from.txt"), Stamp(folder) + "\n");
         return failed;
     }
+
+    /// <summary>What the shaders were made from. The tests work it out in the same way.</summary>
+    private static string Stamp(string folder) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(
+        string.Concat(new[] { "common.hlsli", "crt.hlsl", "looks.hlsl", "modern.hlsl" }.Select(f => File.ReadAllText(Path.Combine(folder, f)).Replace("\r", ""))))));
 
     private static string Here([System.Runtime.CompilerServices.CallerFilePath] string at = "") => Path.GetDirectoryName(at)!;
 
