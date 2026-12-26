@@ -401,7 +401,7 @@ public sealed class FilterTests(ITestOutputHelper output) : IDisposable
     [Fact]
     public void TheShadersOfTheWebAreUpToDate()
     {
-        var text = string.Concat(new[] { "common.hlsli", "crt.hlsl", "looks.hlsl", "modern.hlsl" }.Select(f => File.ReadAllText(Path.Combine(Shaders(), f)).Replace("\r", "")));
+        var text = string.Concat(new[] { "common.hlsli", "crt.hlsl", "looks.hlsl", "modern.hlsl", "anime.hlsli", "anime.hlsl", "nets.hlsl" }.Select(f => File.ReadAllText(Path.Combine(Shaders(), f)).Replace("\r", "")));
         var stamp = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
         Assert.True(stamp == File.ReadAllText(Path.Combine(Shaders(), "web", "from.txt")).Trim(), "A shader was changed. Run tools/Glsl, so that websites get the same filters.");
     }
@@ -435,5 +435,107 @@ public sealed class FilterTests(ITestOutputHelper output) : IDisposable
                         }
                     }
                 }
+    }
+
+    // ---- Anime ----
+
+    /// <summary>A drawing as large as asked for: flat colours with dark lines around them.</summary>
+    private static (int, int, byte[]) Drawing(int w, int h)
+    {
+        var b = new byte[w * h * 4];
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+            {
+                double u = (x + 0.5) / w * 16 / 9, v = (y + 0.5) / h, r = Math.Sqrt((u - 0.85) * (u - 0.85) + (v - 0.45) * (v - 0.45)), line = Math.Min(Math.Abs(r - 0.3), Math.Abs(v - 0.8 + 0.2 * u));
+                var ink = Math.Clamp(line * 480 - 0.8, 0, 1); // About as wide as a pixel and a half of 480 lines.
+                var (cr, cg, cb) = r < 0.3 ? (235, 190, 160) : v > 0.8 - 0.2 * u ? (60, 90, 150) : (170, 200, 220);
+                var i = (y * w + x) * 4;
+                (b[i], b[i + 1], b[i + 2], b[i + 3]) = ((byte)(20 + (cb - 20) * ink), (byte)(20 + (cg - 20) * ink), (byte)(20 + (cr - 20) * ink), 255);
+            }
+        return (w, h, b);
+    }
+
+    private static (int, int, byte[]) Halve((int W, int H, byte[] Bgra) p)
+    {
+        var (w, h) = (p.W / 2, p.H / 2);
+        var b = new byte[w * h * 4];
+        for (var i = 0; i < b.Length; i++)
+        {
+            var at = (i / 4 / w * 2 * p.W + i / 4 % w * 2) * 4 + i % 4;
+            b[i] = (byte)((p.Bgra[at] + p.Bgra[at + 4] + p.Bgra[at + p.W * 4] + p.Bgra[at + p.W * 4 + 4] + 2) / 4);
+        }
+        return (w, h, b);
+    }
+
+    /// <summary>As VLC does it, with a mean of the four nearest pixels.</summary>
+    private static (int, int, byte[]) Enlarge((int W, int H, byte[] Bgra) p, int w, int h)
+    {
+        var b = new byte[w * h * 4];
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+            {
+                double fx = (x + 0.5) * p.W / w - 0.5, fy = (y + 0.5) * p.H / h - 0.5;
+                int ix = (int)Math.Floor(fx), iy = (int)Math.Floor(fy);
+                (fx, fy) = (fx - ix, fy - iy);
+                double At(int dx, int dy, int c) => p.Bgra[(Math.Clamp(iy + dy, 0, p.H - 1) * p.W + Math.Clamp(ix + dx, 0, p.W - 1)) * 4 + c];
+                for (var c = 0; c < 4; c++) b[(y * w + x) * 4 + c] = (byte)Math.Round((At(0, 0, c) * (1 - fx) + At(1, 0, c) * fx) * (1 - fy) + (At(0, 1, c) * (1 - fx) + At(1, 1, c) * fx) * fy);
+            }
+        return (w, h, b);
+    }
+
+    private static double Apart(float[] a, float[] b, Func<int, bool>? where = null) =>
+        Enumerable.Range(0, a.Length).Where(i => where?.Invoke(i / 3) ?? true).Average(i => Math.Abs(Math.Pow(a[i], 1 / 2.2) - Math.Pow(b[i], 1 / 2.2)) * 255);
+
+    /// <summary>The networks are nearer to a large drawing than just enlarging the small one is, also when VLC has enlarged it before the filter gets it.</summary>
+    [Theory, InlineData("sharp"), InlineData("soft")]
+    public void AnimeFindsTheDrawingAgain(string preset)
+    {
+        const int W = 1280, H = 720;
+        var small = Halve(Drawing(W, H));
+        var large = _bench.Draw(FiltersPlugin.Every.First(f => f.Id == "anime"), new() { Filter = "anime", Values = new() { ["strength"] = 0 } }, Drawing(W, H), W, H).Light;
+        var blurry = _bench.Draw(new Anime(), new() { Filter = "anime", Values = new() { ["strength"] = 0 } }, Enlarge(small, W, H), W, H).Light;
+        var direct = _bench.Draw(new Anime(), Of("anime", preset), small, W, H, shot: $"anime {preset}").Light;
+        var film = _bench.Draw(new Anime(), Of("anime", preset), Enlarge(small, W, H), W, H, made: (W / 2, H / 2)).Light;
+        // Most of it is flat, so only the lines count: where enlarging alone makes a difference.
+        bool Line(int i) => Enumerable.Range(i * 3, 3).Any(k => Math.Abs(Math.Pow(blurry[k], 1 / 2.2) - Math.Pow(large[k], 1 / 2.2)) * 255 > 4);
+        var (was, now, both) = (Apart(blurry, large, Line), Apart(direct, large, Line), Apart(direct, film));
+        output.WriteLine($"{preset}: {now:0.00} steps from the drawing at its lines, {was:0.00} without, {both:0.00} between a video and a film");
+        Assert.True(now < was * 0.85, $"{now:0.00} steps from the drawing, and {was:0.00} without");
+        Assert.True(both < 1, $"{both:0.00} steps between a video and the same film from VLC");
+    }
+
+    /// <summary>VLC draws subtitles on the enlarged film. In the size of the film they would be coarse, so they stay as they are.</summary>
+    [Fact]
+    public void AnimeLeavesSubtitlesAlone()
+    {
+        const int W = 1920, H = 1080;
+        var (_, _, b) = Enlarge(Drawing(W / 3, H / 3), W, H);
+        bool Letter(int x, int y) => y is > 900 and < 960 && x is > 600 and < 1300 && x % 23 < 5;
+        bool Edge(int x, int y) => y is > 897 and < 963 && x is > 597 and < 1303 && (x + 3) % 23 < 11;
+        for (var y = 890; y < 970; y++)
+            for (var x = 590; x < 1310; x++)
+                if (Edge(x, y)) (b[(y * W + x) * 4], b[(y * W + x) * 4 + 1], b[(y * W + x) * 4 + 2]) = Letter(x, y) ? ((byte)255, (byte)255, (byte)255) : ((byte)0, (byte)0, (byte)0);
+        var before = _bench.Draw(new Anime(), new() { Filter = "anime", Values = new() { ["strength"] = 0 } }, (W, H, b), W, H, made: (W / 3, H / 3)).Light;
+        var after = _bench.Draw(new Anime(), Of("anime", "restore"), (W, H, b), W, H, made: (W / 3, H / 3), shot: "anime subtitles").Light;
+        var apart = Apart(before, after, i => Edge(i % W, i / W));
+        Assert.True(apart < 1.5, $"subtitles changed by {apart:0.00} steps");
+        Assert.True(Apart(before, after, i => i / W < 800) > 0.3, "the rest was left alone too");
+    }
+
+    /// <summary>A graphics card that is too slow gets less to do, step by step, and in the end nothing.</summary>
+    [Fact]
+    public void AnimeGetsLighterWhenItIsTooSlow()
+    {
+        int Steps(int slow, int lines = 480) => new Anime().ForWeb(new FilterFrame
+        {
+            SourceWidth = lines * 16 / 9, SourceHeight = lines, SourceW = lines * 16 / 9, SourceH = lines, TargetWidth = 3840, TargetHeight = 2160, W = 3840, H = 2160, WhiteNits = 203, PeakNits = 203, TooSlow = slow,
+        }, new Anime().Values(new() { Filter = "anime", Preset = "restore" })).Turns[0].Count;
+        Assert.Equal([27, 19, 10, 1, 1], Enumerable.Range(0, 5).Select(s => Steps(s)));
+        Assert.Equal(1, Steps(0, 2160)); // Has all its lines already.
+        Assert.True(Pace.TooLong([22, 21, 23], [41.7]));
+        Assert.False(Pace.TooLong([12, 13, 90], [41.7]));
+        Assert.True(Pace.TooLong([9, 9, 9], [16.7]));
+        Assert.True(new Anime().VideosOnly);
+        Assert.All(All.Where(f => f.Id != "anime"), f => Assert.False(f.VideosOnly));
     }
 }

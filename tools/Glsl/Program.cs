@@ -17,10 +17,10 @@ internal static unsafe class Program
         var to = Directory.CreateDirectory(Path.Combine(folder, "web")).FullName;
         var common = File.ReadAllText(Path.Combine(folder, "common.hlsli"));
         var failed = 0;
-        foreach (var file in new[] { "crt.hlsl", "looks.hlsl", "modern.hlsl" })
+        foreach (var file in new[] { "crt.hlsl", "looks.hlsl", "modern.hlsl", "anime.hlsl", "nets.hlsl" })
         {
-            var text = File.ReadAllText(Path.Combine(folder, file)).Replace("#include \"common.hlsli\"", common);
-            foreach (Match m in Regex.Matches(File.ReadAllText(Path.Combine(folder, file)), @"^float4 (\w+)\(V v\) : SV_Target", RegexOptions.Multiline))
+            var text = File.ReadAllText(Path.Combine(folder, file)).Replace("#include \"anime.hlsli\"", File.ReadAllText(Path.Combine(folder, "anime.hlsli"))).Replace("#include \"common.hlsli\"", common);
+            foreach (Match m in Regex.Matches(File.ReadAllText(Path.Combine(folder, file)), @"^(?:float4|Sheets\d) (\w+)\(V v\)( : SV_Target)?\r?$", RegexOptions.Multiline))
             {
                 var name = m.Groups[1].Value;
                 try
@@ -41,7 +41,7 @@ internal static unsafe class Program
 
     /// <summary>What the shaders were made from. The tests work it out in the same way.</summary>
     private static string Stamp(string folder) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(
-        string.Concat(new[] { "common.hlsli", "crt.hlsl", "looks.hlsl", "modern.hlsl" }.Select(f => File.ReadAllText(Path.Combine(folder, f)).Replace("\r", ""))))));
+        string.Concat(new[] { "common.hlsli", "crt.hlsl", "looks.hlsl", "modern.hlsl", "anime.hlsli", "anime.hlsl", "nets.hlsl" }.Select(f => File.ReadAllText(Path.Combine(folder, f)).Replace("\r", ""))))));
 
     private static string Here([System.Runtime.CompilerServices.CallerFilePath] string at = "") => Path.GetDirectoryName(at)!;
 
@@ -54,7 +54,7 @@ internal static unsafe class Program
         if (p.ExitCode != 0) throw new InvalidOperationException(error.Result);
         text = text.Replace("\r\n", "\n");
         // The page finds the textures by these names. One that is read in two ways gets a second one for the same texture.
-        text = Regex.Replace(text, @"SPIRV_Cross_Combined(Src|A|B)(SPIRV_Cross_DummySampler|Smooth)", m => m.Groups[1].Value + (m.Groups[2].Value == "Smooth" ? "_at" : "_of"));
+        text = Regex.Replace(text, @"SPIRV_Cross_Combined(Src|[AB][123]?)(SPIRV_Cross_DummySampler|Smooth)", m => m.Groups[1].Value + (m.Groups[2].Value == "Smooth" ? "_at" : "_of"));
         // The last picture goes onto the page, whose lowest line is the first. Flip is its height then, and 0 for all others.
         text = text.Replace("gl_FragCoord", "vec4(gl_FragCoord.x, Flip > 0.0 ? Flip - gl_FragCoord.y : gl_FragCoord.y, gl_FragCoord.zw)");
         return text.Replace("precision highp int;\n", "precision highp int;\nuniform highp float Flip;\n");

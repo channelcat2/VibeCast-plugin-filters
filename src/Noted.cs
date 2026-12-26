@@ -8,7 +8,7 @@ namespace VibeCast.Filters;
 /// <summary>Notes the steps of a filter instead of carrying them out, for the page of a website that does it with WebGL. The shaders are the same ones, see tools/Glsl.</summary>
 internal sealed class Noted : IStage
 {
-    private sealed class Texture(int id, int width, int height, bool full) : Layer(width, height, full)
+    private sealed class Texture(int id, int width, int height, bool full, int sheets = 1) : Layer(width, height, full, sheets)
     {
         public int Id => id;
         public override void Dispose() { }
@@ -36,7 +36,7 @@ internal sealed class Noted : IStage
             }
             var same = turns[2].Zip(turns[3]).All(p => p.First.To == p.Second.To && p.First.Source == p.Second.Source && p.First.A == p.Second.A && p.First.B == p.Second.B);
             var names = turns[2].Select(s => s.Shader).Distinct();
-            return new(names.ToDictionary(n => n, Text), [.. noted._layers.Select(l => new WebLayer(l.Width, l.Height, l.Full))], same ? [turns[2]] : [turns[2], turns[3]], TimeAt, NumberAt);
+            return new(names.ToDictionary(n => n, Text), [.. noted._layers.Select(l => new WebLayer(l.Width, l.Height, l.Full) { Sheets = l.Sheets })], same ? [turns[2]] : [turns[2], turns[3]], TimeAt, NumberAt);
         }
     }
 
@@ -46,9 +46,9 @@ internal sealed class Noted : IStage
         return s.ReadToEnd();
     });
 
-    Layer IStage.Make(int width, int height, bool full)
+    Layer IStage.Make(int width, int height, bool full, int sheets)
     {
-        var layer = new Texture(_layers.Count, width, height, full);
+        var layer = new Texture(_layers.Count, width, height, full, sheets);
         _layers.Add(layer);
         return layer;
     }

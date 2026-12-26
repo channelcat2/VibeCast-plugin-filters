@@ -1,9 +1,9 @@
 {
   "id": "filters",
   "name": "Video filters",
-  "description": "Changes how films, YouTube videos and games look: a picture tube with real phosphors, brighter lights and more depth, ultra detail, cinema colours, smooth pixels, VHS, film grain and more.",
-  "version": "1.3.0",
-  "api": 38,
+  "description": "Changes how films, YouTube videos and games look: a picture tube with real phosphors, brighter lights and more depth, ultra detail, cinema colours, smooth pixels, sharp lines for old anime, VHS, film grain and more.",
+  "version": "1.4.0",
+  "api": 40,
   "assembly": "VibeCast.Filters.dll",
   "requires": {},
   "icon": "M4 5H20V16H4ZM8 20H16M8 5V16M12 5V16M16 5V16"

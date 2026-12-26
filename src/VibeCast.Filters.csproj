@@ -16,12 +16,14 @@
     <Shader Include="Signal;Volts;Sweep;GlowAcross;GlowDown;Tube" File="crt.hlsl" Kind="ps_5_0" />
     <Shader Include="Plain;Sharp;Lcd;Tape;Film;Mono" File="looks.hlsl" Kind="ps_5_0" />
     <Shader Include="Small;SpreadAcross;SpreadDown;Lines;Detail;Shine;Grade;Lamps;Lens;Cells;Redraw;Paste" File="modern.hlsl" Kind="ps_5_0" />
+    <Shader Include="Own;Double;Finish" File="anime.hlsl" Kind="ps_5_0" />
+    <Shader Include="Crisp0;Crisp1;Crisp2;Crisp3;Crisp4;Crisp5;Crisp6;Gentle0;Gentle1;Gentle2;Gentle3;Gentle4;Gentle5;Gentle6;Mend0;Mend1;Mend2;Mend3;Mend4;Mend5;Mend6;Mend7;Mend8" File="nets.hlsl" Kind="ps_5_0" />
     <EmbeddedResource Include="@(Shader->'shaders\compiled\%(Identity).cso')" LogicalName="%(Filename)" />
     <!-- The same shaders for the videos of websites, made by tools/Glsl. -->
     <EmbeddedResource Include="shaders\web\*.glsl" LogicalName="%(Filename).glsl" />
   </ItemGroup>
   <!-- The compiled shaders are in the repository, so that building needs no Windows SDK. With one, those that changed are compiled again. -->
-  <Target Name="Shaders" BeforeTargets="BeforeBuild" Condition="'$(Fxc)' != ''" Inputs="shaders\%(Shader.File);shaders\common.hlsli" Outputs="shaders\compiled\%(Shader.Identity).cso">
+  <Target Name="Shaders" BeforeTargets="BeforeBuild" Condition="'$(Fxc)' != ''" Inputs="shaders\%(Shader.File);shaders\common.hlsli;shaders\anime.hlsli" Outputs="shaders\compiled\%(Shader.Identity).cso">
     <MakeDir Directories="shaders\compiled" />
     <Exec Command="&quot;$(Fxc)&quot; /nologo /O3 /WX /T %(Shader.Kind) /E %(Shader.Identity) /Fo shaders\compiled\%(Shader.Identity).cso shaders\%(Shader.File)" StandardOutputImportance="low" />
   </Target>

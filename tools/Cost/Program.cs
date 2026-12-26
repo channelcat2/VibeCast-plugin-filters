@@ -11,6 +11,8 @@ using Vortice.DXGI;
 //
 //   Cost time [pace=60] [frames=150] [only=vivid,tv]   time of the graphics card and the processor for each picture, step by step. pace=0 is as fast as it goes.
 //   Cost keep <folder>                                 the light of many pictures, to compare with
+//   Cost films [pace=24] [only=restore,sharp]          the time of the Anime filter for films of many sizes
+//   Cost draw <png> <height> <filter> <preset> <name>  one picture through a filter, kept in the folder VIBECAST_SHOTS
 //   Cost compare <folder>                              how far the pictures of now are from those
 //
 // At a pace the card saves power and is slower than when it is busy, as in a game that needs little: that is the number that counts.
@@ -29,6 +31,8 @@ internal static class Program
         switch (args.FirstOrDefault())
         {
             case "keep": Keep(bench, args[1], false); return 0;
+            case "films": Films(bench, given); return 0;
+            case "draw": Draw(bench, args); return 0;
             case "compare": Keep(bench, args[1], true); return 0;
             default: Time(bench, given); return 0;
         }
@@ -143,6 +147,50 @@ internal static class Program
     }
 
     private static double Mid(List<double> v) { var s = v.Order().ToArray(); return s.Length == 0 ? 0 : s[s.Length / 2]; }
+
+    /// <summary>What the Anime filter takes for a film of each size on a 4K screen, by the clock of the card.</summary>
+    private static void Films(Bench bench, Dictionary<string, string> given)
+    {
+        timeBeginPeriod(1);
+        var pace = double.Parse(given.GetValueOrDefault("pace", "24"));
+        var filter = new Anime();
+        using var disjoint = bench.Device.CreateQuery(new QueryDescription(QueryType.TimestampDisjoint));
+        using var from = bench.Device.CreateQuery(new QueryDescription(QueryType.Timestamp));
+        using var till = bench.Device.CreateQuery(new QueryDescription(QueryType.Timestamp));
+        foreach (var preset in given.GetValueOrDefault("only", "restore,sharp").Split(','))
+            foreach (var (w, h) in new[] { (640, 360), (720, 480), (1280, 720), (1920, 1080) })
+            {
+                var (pw, ph, bytes) = Picture(w, h, w, h);
+                using var source = bench.Load(pw, ph, bytes);
+                using var texture = bench.Device.CreateTexture2D(new Texture2DDescription(Format.R10G10B10A2_UNorm, 3840, 2160, 1, 1, BindFlags.RenderTarget));
+                using var target = bench.Device.CreateRenderTargetView(texture);
+                using var pass = new Pass(bench.Device.NativePointer, filter.Make()); // Without what makes it lighter by itself.
+                var values = filter.Values(new() { Filter = "anime", Preset = preset });
+                var (all, clock) = (new List<double>(), Stopwatch.StartNew());
+                for (var i = 0; i < 40; i++)
+                {
+                    bench.Context.Begin(disjoint);
+                    bench.Context.End(from);
+                    pass.Draw(new FilterFrame { Context = bench.Context.NativePointer, Source = source.NativePointer, SourceWidth = pw, SourceHeight = ph, SourceW = pw, SourceH = ph, Target = target.NativePointer, TargetWidth = 3840, TargetHeight = 2160, W = 3840, H = 2160, WhiteNits = 203, Time = i / 24.0, Number = i }, values);
+                    bench.Context.End(till);
+                    bench.Context.End(disjoint);
+                    QueryDataTimestampDisjoint d;
+                    while (!bench.Context.GetData(disjoint, out d)) Thread.Sleep(0);
+                    bench.Context.GetData(from, out ulong a);
+                    bench.Context.GetData(till, out ulong b);
+                    if (!d.Disjoint && i > 9) all.Add((b - a) * 1000.0 / d.Frequency);
+                    if (pace > 0) while (clock.Elapsed.TotalSeconds < (i + 1) / pace) Thread.Sleep(1);
+                }
+                Console.WriteLine($"{preset,-8} {w}x{h}: {Mid(all):0.00} ms, slowest {all.Max():0.00}");
+            }
+    }
+
+    private static void Draw(Bench bench, string[] args)
+    {
+        var picture = Bench.Open(args[1]);
+        var h = int.Parse(args[2]);
+        bench.Draw(FiltersPlugin.Every.First(f => f.Id == args[3]), new() { Filter = args[3], Preset = args[4] }, picture, h * 16 / 9, h, shot: args[5]);
+    }
 
     // ---- The look ----
 

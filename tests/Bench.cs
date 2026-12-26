@@ -48,7 +48,7 @@ internal sealed class Bench : IDisposable
 
     /// <summary>What the filter makes of a picture. In HDR the numbers are nits, else light from 0 to 1. Three for each pixel.</summary>
     public (float[] Light, double Milliseconds) Draw(VideoFilter filter, FilterChoice choice, (int Width, int Height, byte[] Bgra) picture, int width, int height, int lines = 0, int columns = 0,
-        FrameColour to = FrameColour.Sdr, float white = 200, float peak = 1000, int times = 1, string? shot = null, bool boxed = false)
+        FrameColour to = FrameColour.Sdr, float white = 200, float peak = 1000, int times = 1, string? shot = null, bool boxed = false, (int W, int H) made = default)
     {
         using var source = Load(picture.Width, picture.Height, picture.Bgra);
         using var texture = Device.CreateTexture2D(new Texture2DDescription(to == FrameColour.Pq ? Format.R10G10B10A2_UNorm : Format.R8G8B8A8_UNorm, (uint)width, (uint)height, 1, 1, BindFlags.RenderTarget));
@@ -64,7 +64,7 @@ internal sealed class Bench : IDisposable
             {
                 Context = Context.NativePointer, Source = source.NativePointer, SourceWidth = picture.Width, SourceHeight = picture.Height, SourceW = picture.Width, SourceH = picture.Height,
                 Target = target.NativePointer, TargetWidth = width, TargetHeight = height, X = (width - w) / 2, W = w, H = height, From = FrameColour.Sdr, To = to, WhiteNits = white, PeakNits = peak,
-                Lines = lines, Columns = columns, Time = i / 60.0, Number = i,
+                Lines = lines, Columns = columns, Time = i / 60.0, Number = i, MadeWidth = made.W, MadeHeight = made.H,
             };
             var clock = Stopwatch.StartNew();
             pass.Draw(frame, values);

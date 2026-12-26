@@ -4,7 +4,7 @@ namespace VibeCast.Filters;
 public sealed class FiltersPlugin : IPlugin
 {
     /// <summary>In the order of the menu.</summary>
-    internal static VideoFilter[] Every => [new Crt(), .. Modern.All, .. Look1.All];
+    internal static VideoFilter[] Every => [new Crt(), .. Modern.All, .. Look1.All, new Anime()];
 
     public void Start(IPluginHost host)
     {

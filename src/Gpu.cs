@@ -26,19 +26,21 @@ internal struct Constants
 internal struct Parameters { private Vector4 _first; }
 
 /// <summary>A texture that one step draws and the next one reads.</summary>
-internal abstract class Layer(int width, int height, bool full) : IDisposable
+internal abstract class Layer(int width, int height, bool full, int sheets = 1) : IDisposable
 {
     public int Width => width;
     public int Height => height;
     /// <summary>Full floats, and not half ones.</summary>
     public bool Full => full;
+    /// <summary>One step can write up to four textures at once, which are one layer.</summary>
+    public int Sheets => sheets;
     public abstract void Dispose();
 }
 
 /// <summary>What carries out the steps of a filter.</summary>
 internal interface IStage
 {
-    Layer Make(int width, int height, bool full);
+    Layer Make(int width, int height, bool full, int sheets);
     /// <summary>One step: a shader over the whole of a layer. With a part, only there, and the rest becomes black, which costs nothing.</summary>
     /// <param name="to">Null is where the finished picture goes.</param>
     void Step(string shader, in Constants c, Layer? to, int width, int height, Layer? source, Layer? a, Layer? b, (float X, float Y, float W, float H)? part);
@@ -83,11 +85,11 @@ internal abstract class Recipe : IDisposable
     }
 
     /// <summary>A layer of this size, made again when the size changed.</summary>
-    protected Layer Fit(ref Layer? layer, int width, int height, bool full = false)
+    protected Layer Fit(ref Layer? layer, int width, int height, bool full = false, int sheets = 1)
     {
-        if (layer is not null && layer.Width == width && layer.Height == height && layer.Full == full) return layer;
+        if (layer is not null && layer.Width == width && layer.Height == height && layer.Full == full && layer.Sheets == sheets) return layer;
         layer?.Dispose();
-        return layer = _stage.Make(width, height, full);
+        return layer = _stage.Make(width, height, full, sheets);
     }
 
     public virtual void Dispose() { }
@@ -96,17 +98,17 @@ internal abstract class Recipe : IDisposable
 /// <summary>Carries out a filter with Direct3D, on one device.</summary>
 internal sealed class Pass : IFilterPass, IStage
 {
-    private sealed class Texture(ID3D11Device device, int width, int height, bool full) : Layer(width, height, full)
+    private sealed class Texture(ID3D11Device device, int width, int height, bool full, int sheets) : Layer(width, height, full, sheets)
     {
-        private readonly ID3D11Texture2D _texture = device.CreateTexture2D(new Texture2DDescription(full ? Format.R32G32B32A32_Float : Format.R16G16B16A16_Float, (uint)width, (uint)height, 1, 1, BindFlags.RenderTarget | BindFlags.ShaderResource));
-        public ID3D11RenderTargetView Target => field ??= device.CreateRenderTargetView(_texture);
-        public ID3D11ShaderResourceView View => field ??= device.CreateShaderResourceView(_texture);
+        private readonly ID3D11Texture2D[] _textures = [.. Enumerable.Range(0, sheets).Select(_ => device.CreateTexture2D(new Texture2DDescription(full ? Format.R32G32B32A32_Float : Format.R16G16B16A16_Float, (uint)width, (uint)height, 1, 1, BindFlags.RenderTarget | BindFlags.ShaderResource)))];
+        public ID3D11RenderTargetView[] Targets => field ??= [.. _textures.Select(t => device.CreateRenderTargetView(t))];
+        public ID3D11ShaderResourceView[] Views => field ??= [.. _textures.Select(t => device.CreateShaderResourceView(t))];
 
         public override void Dispose()
         {
-            Target.Dispose();
-            View.Dispose();
-            _texture.Dispose();
+            foreach (var t in Targets) t.Dispose();
+            foreach (var v in Views) v.Dispose();
+            foreach (var t in _textures) t.Dispose();
         }
     }
 
@@ -116,13 +118,15 @@ internal sealed class Pass : IFilterPass, IStage
     private static readonly ConcurrentDictionary<string, byte[]> Code = [];
     private static readonly Given Source = new();
     private readonly Recipe _recipe;
+    /// <summary>For a filter that can do with less when the graphics card is too slow.</summary>
+    public Pace? Pace { get; init; }
     private readonly ID3D11Device _device;
     private readonly ID3D11VertexShader _whole;
     private readonly ID3D11Buffer _constants;
     private readonly ID3D11SamplerState _smooth, _point;
     private readonly ID3D11RasterizerState _solid;
     private readonly Dictionary<string, ID3D11PixelShader> _shaders = [];
-    private readonly ID3D11ShaderResourceView?[] _views = new ID3D11ShaderResourceView?[3];
+    private readonly ID3D11ShaderResourceView?[] _views = new ID3D11ShaderResourceView?[9];
     // For the time of one call.
     private ID3D11DeviceContext _context = null!;
     private ID3D11ShaderResourceView _source = null!;
@@ -172,7 +176,9 @@ internal sealed class Pass : IFilterPass, IStage
             context.PSSetConstantBuffer(0, _constants);
             context.PSSetSampler(0, _smooth);
             context.PSSetSampler(1, _point);
+            Pace?.Begin(_device, context, f.Time);
             _recipe.Draw(this, Source, f, values);
+            Pace?.End(context);
             // Nothing stays bound, or whoever owns the target could not resize it.
             Array.Clear(_views);
             context.PSSetShaderResources(0, _views!);
@@ -186,38 +192,41 @@ internal sealed class Pass : IFilterPass, IStage
         }
     }
 
-    Layer IStage.Make(int width, int height, bool full) => new Texture(_device, width, height, full);
+    Layer IStage.Make(int width, int height, bool full, int sheets) => new Texture(_device, width, height, full, sheets);
 
     void IStage.Step(string shader, in Constants c, Layer? to, int width, int height, Layer? source, Layer? a, Layer? b, (float X, float Y, float W, float H)? part)
     {
-        var (context, target) = (_context, to is Texture t ? t.Target : _target);
+        var (context, targets) = (_context, to is Texture t ? t.Targets : [_target]);
         var map = context.Map(_constants, MapMode.WriteDiscard);
         unsafe { *(Constants*)map.DataPointer = c; }
         context.Unmap(_constants);
         // The old sources go first: one of them may be the new target.
         Array.Clear(_views);
         context.PSSetShaderResources(0, _views!);
-        context.OMSetRenderTargets(target);
+        context.OMSetRenderTargets(targets);
         var (x, y, w, h) = (0f, 0f, (float)width, (float)height);
         if (part is { } p && (p.X >= 1 || p.Y >= 1 || p.X + p.W <= width - 1 || p.Y + p.H <= height - 1))
         {
-            context.ClearRenderTargetView(target, new Color4(0, 0, 0, 1));
+            context.ClearRenderTargetView(targets[0], new Color4(0, 0, 0, 1));
             (x, y) = (MathF.Max(0, MathF.Floor(p.X)), MathF.Max(0, MathF.Floor(p.Y)));
             (w, h) = (MathF.Min(width, MathF.Ceiling(p.X + p.W)) - x, MathF.Min(height, MathF.Ceiling(p.Y + p.H)) - y);
         }
         context.RSSetViewport(new Viewport(x, y, w, h));
-        (_views[0], _views[1], _views[2]) = (View(source), View(a), View(b));
+        // The first textures of all three, and then the others of A and of B.
+        _views[0] = View(source, 0);
+        for (var i = 0; i < 4; i++) (_views[i == 0 ? 1 : 2 + i], _views[i == 0 ? 2 : 5 + i]) = (View(a, i), View(b, i));
         context.PSSetShaderResources(0, _views!);
         context.PSSetShader(Shader(shader));
         context.Draw(3, 0);
         Mark?.Invoke(shader);
 
-        ID3D11ShaderResourceView? View(Layer? l) => l is null ? null : l is Texture own ? own.View : _source;
+        ID3D11ShaderResourceView? View(Layer? l, int sheet) => l is null || sheet >= l.Sheets ? null : l is Texture own ? own.Views[sheet] : _source;
     }
 
     public void Dispose()
     {
         _recipe.Dispose();
+        Pace?.Dispose();
         foreach (var s in _shaders.Values) s.Dispose();
         _whole.Dispose();
         _constants.Dispose();
